@@ -477,7 +477,7 @@
             <td class="col-punto">530</td>
             <td class="col-item">Cuenta de demostraci&oacute;n en /control (chip + confirmaci&oacute;n)</td>
             <td class="col-detalle"><strong>CERRADO en local, 27 nov 2026.</strong> Columna <code>es_demo</code> en <code>control_tenants.tenants</code> (default 0) + switch nuevo <code>.demo-toggle</code> (<code>&lt;button role="switch"&gt;</code>, nunca un <code>&lt;label&gt;</code>) junto al t&iacute;tulo del modal "Editar empresa", con popover de confirmaci&oacute;n antes de aplicar &mdash; acci&oacute;n propia, independiente de "Guardar cambios" (<code>PUT /api/control/tenants/:slug/demo</code>). Excluye al tenant marcado de los 3 agregados cross-tenant que importan dinero/crecimiento real (<code>financieroResumen.js</code>, <code>reporteCupones.js</code>) &mdash; nunca toca login/plan/facturaci&oacute;n de la propia empresa. Probado real en Docker/MySQL local: toggle, persistencia tras recargar, "Empresas activas" de Financiero bajando de 5 a 4, tenant desapareciendo del kanban y de "Compras adicionales", reversible. Jest <code>control</code> 654/654 verde. Ver <code>PROJECT_STATE.md</code> punto 530.</td>
-            <td class="col-estado"><span class="pill pill-blue">Implementado y probado local &mdash; falta desplegar (requiere confirmaci&oacute;n expl&iacute;cita)</span></td>
+            <td class="col-estado"><span class="pill pill-green">Completado &mdash; desplegado y validado en producci&oacute;n (28 nov 2026)</span></td>
           </tr>
         </tbody>
       </table>

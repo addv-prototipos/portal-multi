@@ -33264,5 +33264,17 @@ reaparece en Financiero. Suite Jest de `control/` completa sin
 regresiones (42/42 suites, 654/654 tests) tras los cambios de esquema y
 queries.
 
-**Pendiente**: desplegar a Vultr — requiere permiso explícito aparte,
-igual que los puntos 527-529 (mismo día, misma sesión de trabajo local).
+**Desplegado a Vultr el mismo día (27-28 nov 2026, CERRADO)**: backup real
+de ambas BD (`primary`/`control`, tamaños verificados, no 0 bytes) → modo
+mantenimiento (centinela) → `git archive HEAD -- control frontend` →
+checksums md5 exactos contra el commit en los 6 archivos tocados →
+rebuild + `docker service update --force` de `control` y `frontend` →
+healthy, mantenimiento apagado solo → columna `es_demo` confirmada real
+en `control_tenants.tenants` de producción. Smoke-test obligatorio
+corrido completo (Stripe + reCAPTCHA a modo prueba con las llaves
+guardadas antes de tocar nada, `VULTR/smoke-test-onboarding.js
+--borrar`: alta real, webhook activó el tenant solo, borrado al
+terminar) y revertido real a producción después (modo `"produccion"`
+confirmado, llave `pk_live_...lcqh`/`RECAPTCHA` reales rehorneadas en
+`clarvo-Site`, verificado por `grep` en ambos bundles). Limpieza de
+contenedores huérfanos corrida, sin huérfanos pendientes.
