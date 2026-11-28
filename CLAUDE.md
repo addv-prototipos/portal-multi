@@ -223,6 +223,22 @@ usado en todo este repo hasta hoy) cuenta como prueba de
 
 ## Gotchas operativos recurrentes (leer antes de tocar Docker/nginx/CSP/tests)
 
+- **`control_tenants.tenants.es_demo` (punto 530, "Cuenta de
+  demostración" de `/control`) NO es un flag de gobierno de
+  funcionalidades — no le aplica el patrón de "4 sitios" de un flag de
+  feature nuevo (punto 514, `tenantContext.js`/`requiereFeature()`/
+  `tenantEdicion.js`)**: es puramente administrativo/de reporting,
+  decidido a propósito así (ver el mockup aprobado, "nunca afecta login,
+  plan ni facturación real de la empresa"). Solo filtra 2 archivos de
+  `control/utils/` (`financieroResumen.js` — MRR, altas/bajas,
+  crecimiento, kanban de ciclo de vida, compras de upscale, retención/
+  cancelaciones — y `reporteCupones.js`, vía `LEFT JOIN tenants`). Si se
+  agrega un agregado cross-tenant NUEVO a cualquiera de esos 2 archivos
+  (u otro con el mismo propósito: dinero/crecimiento real de la
+  plataforma), replicar el mismo `WHERE/AND es_demo = 0` desde el día
+  uno — pero nunca propagarlo a `backend/` ni a ningún candado de
+  `requiereFeature()`, el tenant marcado como demo sigue operando
+  exactamente igual dentro de su propia app.
 - **Un `<button>` nunca puede anidar otro `<button>` — al agregarle una
   2da acción a una tarjeta que YA es un `<button>` entero, hay que
   reestructurar a un `<div>` contenedor con 2 `<button>` hermanos, y

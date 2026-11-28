@@ -2035,7 +2035,23 @@
        archivos al slug nuevo y las URLs /<slug>/... quedan activas. -->
   <div class="modal-overlay" id="control-editar-modal-overlay" hidden>
     <div class="modal control-modal-ancha" role="dialog" aria-modal="true" aria-labelledby="control-editar-modal-title">
-      <h2 id="control-editar-modal-title">Editar empresa</h2>
+      <div class="control-editar-title-row">
+        <h2 id="control-editar-modal-title">Editar empresa</h2>
+        <div class="confirm-wrap">
+          <button type="button" class="demo-toggle" id="control-demo-toggle" role="switch"
+                  aria-checked="false" aria-label="Cuenta de demostración">
+            <div class="dt-pill"></div>
+            <div class="dt-labels"><span class="lbl-real">Real</span><span class="lbl-demo">Demo</span></div>
+          </button>
+          <div class="confirm-pop" id="control-demo-confirm-pop">
+            <p id="control-demo-confirm-texto"></p>
+            <div class="row">
+              <button type="button" class="btn-sm cancel" id="control-demo-confirm-cancelar">Cancelar</button>
+              <button type="button" class="btn-sm confirm" id="control-demo-confirm-aceptar">Marcar como demo</button>
+            </div>
+          </div>
+        </div>
+      </div>
       <p class="panel-subtitle" id="control-editar-modal-empresa"></p>
 
       <!-- Punto 347: pestañas — reemplaza el scroll largo de un solo

@@ -162,6 +162,12 @@
     editarOverlay: document.getElementById('control-editar-modal-overlay'),
     formEditar: document.getElementById('control-form-editar'),
     editarEmpresa: document.getElementById('control-editar-modal-empresa'),
+    editarModalTitle: document.getElementById('control-editar-modal-title'),
+    demoToggle: document.getElementById('control-demo-toggle'),
+    demoConfirmPop: document.getElementById('control-demo-confirm-pop'),
+    demoConfirmTexto: document.getElementById('control-demo-confirm-texto'),
+    demoConfirmCancelar: document.getElementById('control-demo-confirm-cancelar'),
+    demoConfirmAceptar: document.getElementById('control-demo-confirm-aceptar'),
     editarNombre: document.getElementById('control-editar-nombre'),
     editarSlug: document.getElementById('control-editar-slug'),
     editarSlugSwitch: document.getElementById('control-editar-slug-switch'),
@@ -982,7 +988,7 @@
         : `<strong>${escapeHtml(t.slug)}</strong>`;
       tr.innerHTML = `
         <td data-label="Slug">${slugCelda}</td>
-        <td data-label="Empresa">${escapeHtml(t.nombre_empresa)}</td>
+        <td data-label="Empresa">${escapeHtml(t.nombre_empresa)}${(t.es_demo === 1 || t.es_demo === true) ? ' <span class="mini-demo-chip">Demo</span>' : ''}</td>
         <td data-label="Estado"><span class="estatus-badge estatus-${escapeHtmlAttr(t.estado)}" data-tooltip="${escapeHtmlAttr(tooltipEstado)}">${escapeHtml(etiquetaEstado)}</span></td>
         <td data-label="Vence">${celdaVenceHtml(t)}</td>
         <td data-label="Plan">${celdaPlanHtml(t)}</td>
@@ -1426,7 +1432,7 @@
       tr.dataset.slug = t.slug;
       tr.innerHTML = `
         <td data-label="Slug"><strong>${escapeHtml(t.slug)}</strong></td>
-        <td data-label="Empresa">${escapeHtml(t.nombre_empresa)}</td>
+        <td data-label="Empresa">${escapeHtml(t.nombre_empresa)}${(t.es_demo === 1 || t.es_demo === true) ? ' <span class="mini-demo-chip">Demo</span>' : ''}</td>
         <td data-label="Contacto">${escapeHtml(t.contacto_email) || '—'}</td>
         <td data-label="Se elimina en">${celdaPurgaHtml(t)}</td>
         <td data-label=""></td>
@@ -2156,6 +2162,7 @@
     cerrarSeccionTema();
 
     els.editarEmpresa.textContent = `Editando ${tenant.nombre_empresa} (${tenant.slug})`;
+    actualizarEstadoDemoEnModal(tenant.es_demo === 1 || tenant.es_demo === true);
     els.editarNombre.value = tenant.nombre_empresa || '';
     els.editarEmail.value = tenant.contacto_email || '';
     els.editarNotas.value = tenant.notas || '';
@@ -2201,6 +2208,70 @@
     cargarUsoUsuariosEdicion(tenant.slug);
     poblarFormularioSuscripcion(tenant);
     cargarUsuariosAdminControl(tenant.slug);
+  }
+
+  // ---------- Punto 530: cuenta de demostración (chip + confirmación) ----------
+  // Acción propia, independiente del submit general de "Guardar cambios" —
+  // mismo criterio ya usado para Identidad visual/Suscripción (ver
+  // CLAUDE.md): se aplica al instante, con su propio PUT.
+  function actualizarEstadoDemoEnModal(esDemo) {
+    if (!els.demoToggle) return;
+    els.demoToggle.setAttribute('aria-checked', String(Boolean(esDemo)));
+    els.editarModalTitle.innerHTML = 'Editar empresa' + (esDemo ? ' <span class="ca-demo-chip">Demo</span>' : '');
+  }
+
+  function abrirConfirmDemo() {
+    const willBeDemo = els.demoToggle.getAttribute('aria-checked') !== 'true';
+    els.demoConfirmTexto.innerHTML = willBeDemo
+      ? '<b>¿Marcar esta empresa como demo?</b><br>Se excluirá de ingresos y métricas de /control (Financiero, crecimiento de tenants, cupones) hasta que la regreses a "Real".'
+      : '<b>¿Quitar la marca de demo?</b><br>Esta empresa volverá a contar en ingresos y métricas de /control normalmente.';
+    els.demoConfirmAceptar.textContent = willBeDemo ? 'Marcar como demo' : 'Quitar demo';
+    els.demoConfirmPop.classList.add('is-open');
+  }
+
+  function cerrarConfirmDemo() {
+    els.demoConfirmPop.classList.remove('is-open');
+  }
+
+  async function confirmarToggleDemo() {
+    if (!slugActualEdicion) return;
+    const willBeDemo = els.demoToggle.getAttribute('aria-checked') !== 'true';
+    els.demoConfirmAceptar.disabled = true;
+    try {
+      const authHeader = getAuthHeader();
+      const res = await fetch(`${API_BASE}/tenants/${encodeURIComponent(slugActualEdicion)}/demo`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: authHeader },
+        body: JSON.stringify({ esDemo: willBeDemo }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'No se pudo actualizar la marca de demo.');
+
+      cerrarConfirmDemo();
+      actualizarEstadoDemoEnModal(willBeDemo);
+      const idx = tenantsCacheActual.findIndex((t) => t.slug === slugActualEdicion);
+      if (idx !== -1) {
+        tenantsCacheActual[idx] = { ...tenantsCacheActual[idx], es_demo: willBeDemo ? 1 : 0 };
+        renderTenants(tenantsCacheActual);
+      }
+      showToast(willBeDemo ? 'Marcada como demo.' : 'Marca de demo quitada.');
+    } catch (err) {
+      cerrarConfirmDemo();
+      showToast(err.message || 'No se pudo actualizar la marca de demo.', true);
+    } finally {
+      els.demoConfirmAceptar.disabled = false;
+    }
+  }
+
+  if (els.demoToggle) {
+    els.demoToggle.addEventListener('click', abrirConfirmDemo);
+    els.demoConfirmCancelar.addEventListener('click', cerrarConfirmDemo);
+    els.demoConfirmAceptar.addEventListener('click', confirmarToggleDemo);
+    document.addEventListener('click', (e) => {
+      if (els.demoConfirmPop.classList.contains('is-open') && !e.target.closest('.confirm-wrap')) {
+        cerrarConfirmDemo();
+      }
+    });
   }
 
   // ---------- Punto 381: Suscripción (prueba/ciclo/expiración/estatus) ----------

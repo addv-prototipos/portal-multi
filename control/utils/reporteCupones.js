@@ -21,10 +21,16 @@ const { listarCodigosDescuento } = require('./stripeConfig');
 const { resolverPlanPorClave } = require('./onboardingConversion');
 
 async function listarReporteCupones(db = obtenerPool()) {
+  // LEFT JOIN tenants por slug (no todo borrador tiene un tenant real
+  // asociado todavía) — se excluye solo cuando SÍ hay tenant y quedó
+  // marcado como demo; un borrador sin tenant (slug NULL o aún no
+  // aprovisionado) nunca se excluye por esto.
   const [borradores] = await db.query(
-    `SELECT plan_clave, ciclo, estado, stripe_promotion_code, utm_source
-       FROM onboarding_borradores
-      WHERE stripe_promotion_code IS NOT NULL AND stripe_livemode = 1`
+    `SELECT ob.plan_clave, ob.ciclo, ob.estado, ob.stripe_promotion_code, ob.utm_source
+       FROM onboarding_borradores ob
+       LEFT JOIN tenants t ON t.slug = ob.slug
+      WHERE ob.stripe_promotion_code IS NOT NULL AND ob.stripe_livemode = 1
+        AND (t.es_demo IS NULL OR t.es_demo = 0)`
   );
 
   let codigosStripe = [];

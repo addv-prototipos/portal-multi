@@ -51,6 +51,7 @@ async function calcularMrr(db = obtenerPool()) {
     LEFT JOIN planes p ON p.id = t.plan_id
     WHERE t.estado = 'activo'
       AND (t.suscripcion_estatus IS NULL OR t.suscripcion_estatus != 'prueba')
+      AND t.es_demo = 0
   `);
   const mrrUpscale = Number(fila.mrr_upscale_disco) + Number(fila.mrr_upscale_usuarios);
   const mrrBase = Number(fila.mrr_base);
@@ -67,11 +68,11 @@ async function calcularKpis(db = obtenerPool()) {
   const { tenantsActivos, mrr, mrrUpscale } = await calcularMrr(db);
 
   const [[altasFila]] = await db.query(
-    `SELECT COUNT(*) AS n FROM tenants WHERE DATE_FORMAT(creado_en, '%Y-%m') = ?`,
+    `SELECT COUNT(*) AS n FROM tenants WHERE DATE_FORMAT(creado_en, '%Y-%m') = ? AND es_demo = 0`,
     [periodo]
   );
   const [[bajasFila]] = await db.query(
-    `SELECT COUNT(*) AS n FROM tenants WHERE baja_en IS NOT NULL AND DATE_FORMAT(baja_en, '%Y-%m') = ?`,
+    `SELECT COUNT(*) AS n FROM tenants WHERE baja_en IS NOT NULL AND DATE_FORMAT(baja_en, '%Y-%m') = ? AND es_demo = 0`,
     [periodo]
   );
   const altasEsteMes = Number(altasFila.n);
@@ -107,14 +108,14 @@ async function altasBajasPorMes(meses = 24, db = obtenerPool()) {
   const [altasFilas] = await db.query(
     `SELECT DATE_FORMAT(creado_en, '%Y-%m') AS periodo, COUNT(*) AS n
      FROM tenants
-     WHERE creado_en >= DATE_SUB(CURDATE(), INTERVAL ? MONTH)
+     WHERE creado_en >= DATE_SUB(CURDATE(), INTERVAL ? MONTH) AND es_demo = 0
      GROUP BY periodo ORDER BY periodo ASC`,
     [meses]
   );
   const [bajasFilas] = await db.query(
     `SELECT DATE_FORMAT(baja_en, '%Y-%m') AS periodo, COUNT(*) AS n
      FROM tenants
-     WHERE baja_en IS NOT NULL AND baja_en >= DATE_SUB(CURDATE(), INTERVAL ? MONTH)
+     WHERE baja_en IS NOT NULL AND baja_en >= DATE_SUB(CURDATE(), INTERVAL ? MONTH) AND es_demo = 0
      GROUP BY periodo ORDER BY periodo ASC`,
     [meses]
   );
@@ -134,7 +135,7 @@ async function altasBajasPorMes(meses = 24, db = obtenerPool()) {
 // corte de mes. 100% real, sin inventar ningún punto.
 async function crecimientoTenantsHistorico(meses = 24, db = obtenerPool()) {
   const [filas] = await db.query(
-    `SELECT creado_en, baja_en FROM tenants WHERE creado_en IS NOT NULL`
+    `SELECT creado_en, baja_en FROM tenants WHERE creado_en IS NOT NULL AND es_demo = 0`
   );
   const ahora = new Date();
   const puntos = [];
@@ -163,7 +164,7 @@ async function cicloVidaKanban(db = obtenerPool()) {
            p.precio_mensual, t.disco_upscale_monto, t.usuarios_upscale_monto
     FROM tenants t
     LEFT JOIN planes p ON p.id = t.plan_id
-    WHERE t.estado != 'baja'
+    WHERE t.estado != 'baja' AND t.es_demo = 0
     ORDER BY t.creado_en DESC
   `);
   const hoy = new Date();
@@ -195,7 +196,7 @@ async function comprasUpscaleRecientes(limite = 30, db = obtenerPool()) {
      FROM tenant_upscales_activos u
      JOIN tenants t ON t.id = u.tenant_id
      JOIN funcionalidades_upscale f ON f.id = u.funcionalidad_id
-     WHERE u.activo = 1
+     WHERE u.activo = 1 AND t.es_demo = 0
      ORDER BY u.creado_en DESC
      LIMIT ?`,
     [limite]
@@ -223,21 +224,21 @@ async function comprasUpscaleRecientes(limite = 30, db = obtenerPool()) {
 async function retencionCancelaciones(db = obtenerPool()) {
   const periodo = periodoActual();
   const [[canceladasFila]] = await db.query(
-    `SELECT COUNT(*) AS n FROM tenants WHERE baja_en IS NOT NULL AND DATE_FORMAT(baja_en, '%Y-%m') = ?`,
+    `SELECT COUNT(*) AS n FROM tenants WHERE baja_en IS NOT NULL AND DATE_FORMAT(baja_en, '%Y-%m') = ? AND es_demo = 0`,
     [periodo]
   );
   const [[enProcesoFila]] = await db.query(
-    `SELECT COUNT(*) AS n FROM tenants WHERE estado = 'activo' AND suscripcion_cancelar_al_corte = 1`
+    `SELECT COUNT(*) AS n FROM tenants WHERE estado = 'activo' AND suscripcion_cancelar_al_corte = 1 AND es_demo = 0`
   );
   const [[retuvoFila]] = await db.query(
-    `SELECT COUNT(*) AS n FROM tenants WHERE suscripcion_descuento_retencion_usado = 1 AND estado = 'activo' AND suscripcion_cancelar_al_corte = 0`
+    `SELECT COUNT(*) AS n FROM tenants WHERE suscripcion_descuento_retencion_usado = 1 AND estado = 'activo' AND suscripcion_cancelar_al_corte = 0 AND es_demo = 0`
   );
   const [[noRetuvoFila]] = await db.query(
-    `SELECT COUNT(*) AS n FROM tenants WHERE suscripcion_descuento_retencion_usado = 1 AND estado = 'baja'`
+    `SELECT COUNT(*) AS n FROM tenants WHERE suscripcion_descuento_retencion_usado = 1 AND estado = 'baja' AND es_demo = 0`
   );
   const [motivosFilas] = await db.query(
     `SELECT baja_motivo, COUNT(*) AS n FROM tenants
-     WHERE baja_en IS NOT NULL AND DATE_FORMAT(baja_en, '%Y-%m') = ? AND baja_motivo IS NOT NULL
+     WHERE baja_en IS NOT NULL AND DATE_FORMAT(baja_en, '%Y-%m') = ? AND baja_motivo IS NOT NULL AND es_demo = 0
      GROUP BY baja_motivo ORDER BY n DESC`,
     [periodo]
   );

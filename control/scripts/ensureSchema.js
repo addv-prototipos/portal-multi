@@ -239,6 +239,15 @@ const COLUMNAS_NUEVAS = [
   // array a propósito (nunca en medio) — un test existente asume
   // posiciones fijas para columnas ya presentes (ver ensureSchema.test.js).
   { nombre: 'baja_motivo', definicion: 'VARCHAR(50) NULL' },
+  // Cuenta de demostración (/control, propuesta 3 — chip + confirmación):
+  // marca un tenant como demo/prueba interna, sin tocar login/plan/
+  // facturación real. DEFAULT 0 a propósito — ningún tenant existente
+  // queda excluido de sus propias métricas solo por agregar la columna.
+  // Se filtra con WHERE/AND es_demo = 0 en los agregados cross-tenant que
+  // sí importan dinero/crecimiento real (financieroResumen.js,
+  // crecimientoTenantsHistorico, reporte de cupones) — nunca en el login,
+  // el plan ni el cobro de la propia empresa marcada.
+  { nombre: 'es_demo', definicion: 'TINYINT(1) NOT NULL DEFAULT 0' },
 ];
 
 async function asegurarColumnasCicloVidaTenant(db) {

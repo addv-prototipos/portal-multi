@@ -33198,3 +33198,71 @@ punto (solo `skeleton.js`/`admin.js`/`style.css`) — no requiere
 reconstruir `backend`, solo `frontend`.
 
 **Pendiente**: desplegar a Vultr — requiere permiso explícito aparte.
+
+## Punto 530 — Cuenta de demostración en /control, propuesta 3: chip + confirmación (27 nov 2026, CERRADO, solo local)
+
+Retomado tras un cuelgue de sesión (bloqueo de org en Claude Code a mitad
+de la implementación) — la propuesta ya estaba aprobada por el usuario
+("sí por favor") desde la sesión anterior; esta sesión solo la llevó a
+código real.
+
+**Mecánica**: columna `es_demo TINYINT(1) NOT NULL DEFAULT 0` en
+`control_tenants.tenants` (`control/scripts/ensureSchema.js`,
+`COLUMNAS_NUEVAS`, al final del array). Acción propia, independiente del
+submit general de "Guardar cambios" — mismo criterio que Identidad
+visual/Suscripción (ver `CLAUDE.md`): `control/utils/tenantDemo.js`
+(`marcarDemoTenant()`, nuevo archivo, duplica el patrón de
+`tenantTema.js`/`registrarEvento` local) +
+`PUT /api/control/tenants/:slug/demo` (`control/server.js`, mismo
+patrón de `/tema`/`/suscripcion`: 200/400/404).
+
+**Switch nuevo desde cero** (`.demo-toggle`, `frontend/admin.css`): pista
+segmentada "Real/Demo" con perilla deslizante, `<button role="switch">`
+— nunca un `<label>` ni `<input type="checkbox">`, inmune al choque de
+especificidad `.field label`/`.campo label` que ya había roto un switch
+anterior en este mismo modal (ver la nota del mockup, portada del fix ya
+resuelto en el código real). Morado (`#6D28D9`/`#F1EAFD`) como color de
+ESTADO (igual que `--color-warn`/`--color-error`), hardcodeado — no es
+color de marca. Vive en `.control-editar-title-row` (nueva, junto al
+`<h2>` del modal "Editar empresa", `frontend/control.html`), con un
+popover de confirmación (`.confirm-pop`, patrón ya usado para acciones
+irreversibles tipo cancelar suscripción) antes de aplicar el cambio —
+nunca un toggle directo sin fricción.
+
+**Efecto real**: `WHERE/AND es_demo = 0` (o `LEFT JOIN` cuando la tabla
+no tiene FK directo) en los 3 agregados cross-tenant de
+`/control` que sí importan dinero/crecimiento real —
+`control/utils/financieroResumen.js` (MRR, altas/bajas, histórico de
+crecimiento, kanban de ciclo de vida, compras de upscale, retención/
+cancelaciones — las 9 queries del archivo) y
+`control/utils/reporteCupones.js` (`LEFT JOIN tenants` por slug, excluye
+solo cuando SÍ hay tenant real marcado demo). **Nunca toca**
+`backend/utils/tenantContext.js` — a propósito: `es_demo` no es un flag
+de gobierno de funcionalidades (no gatea ningún módulo del propio
+tenant), es puramente administrativo/de reporting en `/control`, así que
+no aplica el patrón de "4 sitios" de un flag de feature nuevo (punto
+514) — el tenant marcado como demo sigue viendo su app exactamente
+igual, login/plan/facturación real sin cambios.
+
+Mini-chip "Demo" (`.mini-demo-chip`) junto al nombre en la lista de
+empresas de `/control` (`frontend/control.js:renderTenants`), y chip
+`.ca-demo-chip` en el `<h2>` del modal cuando está marcada.
+
+**Probado real** (Chrome DevTools MCP, stack Docker local, rebuild +
+`--force-recreate` de `control`+`frontend`, columna `es_demo` confirmada
+creada en MySQL real vía `ensureSchema()` al arrancar): tenant `panes`
+marcado demo → toast "Marcada como demo." + chip morado en título + chip
+"Demo" en la lista, persiste tras recargar la página (fetch real al
+backend, no solo estado de cliente) → vista Financiero: "Empresas
+activas" bajó de 5 a 4, `panes` desapareció de la columna "Activa" del
+kanban de ciclo de vida y de "Compras adicionales recientes" (sus 2
+upscales de disco/usuario, antes visibles, ya no aparecen) → reabrir el
+modal conserva `aria-checked="true"` → quitar la marca muestra el
+mensaje de confirmación inverso ("¿Quitar la marca de demo?") → toast
+"Marca de demo quitada.", título y switch vuelven a "Real", tenant
+reaparece en Financiero. Suite Jest de `control/` completa sin
+regresiones (42/42 suites, 654/654 tests) tras los cambios de esquema y
+queries.
+
+**Pendiente**: desplegar a Vultr — requiere permiso explícito aparte,
+igual que los puntos 527-529 (mismo día, misma sesión de trabajo local).

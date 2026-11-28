@@ -138,6 +138,14 @@ solo la frase en español de la UI.
 
 ## Gotchas operativos recurrentes (leer antes de tocar Docker/nginx/CSP/tests)
 
+- **`control_tenants.tenants.es_demo` (punto 530, "Cuenta de
+  demostración" de `/control`) NO es un flag de gobierno de
+  funcionalidades** — es puramente administrativo/de reporting, nunca
+  gatea nada dentro de la propia app del tenant. Solo filtra 2 archivos
+  de `control/utils/` (`financieroResumen.js` y `reporteCupones.js`, con
+  `WHERE/AND es_demo = 0` o `LEFT JOIN`). Un agregado cross-tenant nuevo
+  sobre dinero/crecimiento real replica el mismo filtro — nunca se
+  propaga a `backend/` ni a `requiereFeature()`.
 - **Todo correo automático nuevo DEBE usar el cascarón de marca
   `construirCorreoBase()`, nunca `cuerpo` de texto plano** (punto 491,
   2026-11-11): auditoría encontró 7 plantillas (5 archivos) mandando

@@ -36,6 +36,7 @@ const { ErrorCifrado } = require('./utils/cifrado');
 const { actualizarTemaTenant, ErrorTemaTenant } = require('./utils/tenantTema');
 const { actualizarSuscripcionTenant, ErrorSuscripcionTenant } = require('./utils/tenantSuscripcion');
 const { actualizarDatosTenant, ErrorEdicionTenant } = require('./utils/tenantEdicion');
+const { marcarDemoTenant, ErrorDemoTenant } = require('./utils/tenantDemo');
 const {
   obtenerUsoUsuarios,
   crearAdminInicialFisico,
@@ -1185,6 +1186,29 @@ app.put(
       res.json({ ok: true, tenant });
     } catch (err) {
       if (err instanceof ErrorSuscripcionTenant) {
+        const estatus = err.codigo === 'no_encontrado' ? 404 : 400;
+        return res.status(estatus).json({ error: err.message });
+      }
+      throw err;
+    }
+  })
+);
+
+// Cuenta de demostración (punto 530, propuesta 3 — chip + confirmación):
+// acción propia, independiente del submit general de "Guardar cambios".
+// 200 actualizado / 400 datos que no pasan la validación / 404 slug
+// inexistente.
+app.put(
+  '/api/control/tenants/:slug/demo',
+  adminApiLimiter,
+  requireAdminAuth,
+  requireAdminArea(),
+  asyncHandler(async (req, res) => {
+    try {
+      const tenant = await marcarDemoTenant(req.params.slug, req.body?.esDemo, { actor: req.adminUser });
+      res.json({ ok: true, tenant });
+    } catch (err) {
+      if (err instanceof ErrorDemoTenant) {
         const estatus = err.codigo === 'no_encontrado' ? 404 : 400;
         return res.status(estatus).json({ error: err.message });
       }

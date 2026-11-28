@@ -97,6 +97,7 @@ async function listarTenants({ estado, q } = {}, db = obtenerPool()) {
   const where = condiciones.length ? `WHERE ${condiciones.join(' AND ')}` : '';
   const [filas] = await db.query(
     `SELECT t.id, t.slug, t.nombre_empresa, t.estado, t.contacto_email, t.creado_en, t.activado_en, t.suspendido_en, t.baja_en, t.baja_motivo,
+            t.es_demo,
             t.marca, t.marca_logo_url, t.tema_json,
             t.marca_lookfeel_habilitado, t.max_usuarios,
             t.plan_id, t.plan_actualizado_en, p.nombre AS plan_nombre,

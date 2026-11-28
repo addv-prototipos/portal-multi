@@ -8021,6 +8021,76 @@ tr.unm-row-proy { background: var(--color-warn-soft); }
   color: var(--color-ink-soft);
 }
 
+/* ---------- Punto 530: cuenta de demostración (/control), propuesta 3
+   — chip + confirmación. Switch nuevo desde cero: <button role="switch">,
+   NUNCA un <label> ni un <input type="checkbox"> — inmune al choque de
+   especificidad que ya rompió al switch viejo de este mismo modal (ver
+   ".campo label"/".field label" ganando sobre display:flex). El morado
+   es un color de ESTADO (como --color-warn/--color-error), no de marca —
+   hardcodeado igual que --color-positive en otras partes del sitio: no
+   existe una custom property reutilizable para esto. ---------- */
+.control-editar-title-row {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+}
+.control-editar-title-row h2 { margin: 0; }
+
+.demo-toggle {
+  position: relative; display: inline-flex; align-items: center; flex-shrink: 0;
+  width: 108px; height: 30px; padding: 3px; border-radius: 999px;
+  border: 1.5px solid var(--color-border); background: var(--color-bg); cursor: pointer;
+  font-family: inherit; appearance: none; -webkit-appearance: none;
+}
+.demo-toggle:hover { border-color: #C7CFDA; }
+.demo-toggle:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.dt-pill {
+  position: absolute; top: 3px; left: 3px; width: 50px; height: 22px; border-radius: 999px;
+  background: var(--color-accent-dark); box-shadow: 0 1px 2px rgba(11,19,32,.22);
+  transition: transform 0.22s cubic-bezier(.4,0,.2,1), background 0.22s ease;
+}
+.demo-toggle[aria-checked="true"] .dt-pill { transform: translateX(50px); background: #6D28D9; }
+@media (prefers-reduced-motion: reduce) { .dt-pill { transition: none; } }
+.dt-labels { position: relative; display: flex; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
+.dt-labels span {
+  flex: 1; display: flex; align-items: center; justify-content: center;
+  font-size: 9.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase;
+  color: var(--color-ink-soft); transition: color 0.22s ease;
+}
+.demo-toggle:not([aria-checked="true"]) .dt-labels .lbl-real { color: #fff; }
+.demo-toggle[aria-checked="true"] .dt-labels .lbl-demo { color: #fff; }
+
+.confirm-wrap { position: relative; flex-shrink: 0; }
+.confirm-pop {
+  position: absolute; top: calc(100% + 10px); right: 0; width: 280px; z-index: 5;
+  background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md);
+  box-shadow: 0 10px 30px rgba(11,19,32,.16); padding: 14px 15px; display: none;
+}
+.confirm-pop.is-open { display: block; }
+.confirm-pop p { margin: 0 0 12px; font-size: 12.5px; color: var(--color-ink-soft); line-height: 1.55; }
+.confirm-pop p b { color: var(--color-ink); }
+.confirm-pop .row { display: flex; gap: 8px; justify-content: flex-end; }
+.confirm-pop .btn-sm {
+  font-size: 12.5px; padding: 7px 12px; border-radius: var(--radius-sm); font-weight: 700;
+  cursor: pointer; font-family: inherit; border: 1.5px solid transparent;
+}
+.confirm-pop .btn-sm.cancel { background: none; border-color: var(--color-border); color: var(--color-ink); }
+.confirm-pop .btn-sm.confirm { background: #6D28D9; border-color: #6D28D9; color: #fff; }
+.confirm-pop .btn-sm.confirm:hover { background: #5B21B6; border-color: #5B21B6; }
+
+.ca-demo-chip {
+  display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 800;
+  letter-spacing: .04em; text-transform: uppercase; color: #6D28D9; background: #F1EAFD;
+  padding: 3px 8px; border-radius: 999px;
+}
+.ca-demo-chip::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: #6D28D9; flex-shrink: 0; }
+
+/* Chip miniatura del mismo estado dentro del listado de tenants */
+.mini-demo-chip {
+  display: inline-flex; align-items: center; gap: 4px; font-size: 9.5px; font-weight: 800;
+  letter-spacing: .04em; text-transform: uppercase; color: #6D28D9; background: #F1EAFD;
+  padding: 2px 6px; border-radius: 999px;
+}
+.mini-demo-chip::before { content: ''; width: 4px; height: 4px; border-radius: 50%; background: #6D28D9; flex-shrink: 0; }
+
 /* ---------- Punto 347: pestañas del modal "Editar empresa" ---------- */
 .control-edit-tabs {
   display: flex; gap: 4px; border-bottom: 1px solid var(--color-border);
