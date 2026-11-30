@@ -36,6 +36,7 @@ const {
   ErrorReactivacion,
   crearCheckoutSessionReactivacion,
   crearCheckoutSessionDesdeToken,
+  obtenerOCrearLinkPagoTenant,
   manejarReactivacionConfirmada,
   archivarTrialsVencidosSinPago,
   validarToken,
@@ -153,7 +154,7 @@ describe('utils/reactivacionTenant.js', () => {
 
       const resultado = await crearCheckoutSessionReactivacion(7, { db: pool });
 
-      expect(resultado).toEqual({ checkoutUrl: 'https://checkout.stripe.com/pay/cs_test_mensual' });
+      expect(resultado).toEqual({ checkoutUrl: 'https://checkout.stripe.com/pay/cs_test_mensual', sessionId: 'cs_test_123' });
       const [args] = create.mock.calls[0];
       expect(args.mode).toBe('subscription');
       expect(args.line_items[0].price_data.unit_amount).toBe(49900);
@@ -263,7 +264,89 @@ describe('utils/reactivacionTenant.js', () => {
 
       const resultado = await crearCheckoutSessionDesdeToken('vigente', pool);
 
-      expect(resultado).toEqual({ checkoutUrl: 'https://checkout.stripe.com/pay/cs_test_1' });
+      expect(resultado).toEqual({ checkoutUrl: 'https://checkout.stripe.com/pay/cs_test_1', sessionId: 'cs_test_1' });
+    });
+  });
+
+  describe('obtenerOCrearLinkPagoTenant ("Generar link de pago" de /control)', () => {
+    test('tenant inexistente -> ErrorReactivacion "no_encontrado"', async () => {
+      const pool = mockPool();
+      pool.query.mockResolvedValueOnce([[]]);
+
+      const error = await obtenerOCrearLinkPagoTenant('no-existe', { db: pool }).catch((e) => e);
+
+      expect(error).toBeInstanceOf(ErrorReactivacion);
+      expect(error.codigo).toBe('no_encontrado');
+    });
+
+    test('ciclo "Sin configurar" (NULL) -> ErrorReactivacion "validacion", nunca llama a Stripe', async () => {
+      const pool = mockPool();
+      pool.query.mockResolvedValueOnce([[
+        { id: 7, suscripcion_ciclo: null, stripe_checkout_session_id_pendiente: null },
+      ]]);
+
+      const error = await obtenerOCrearLinkPagoTenant('cliente1', { db: pool }).catch((e) => e);
+
+      expect(error).toBeInstanceOf(ErrorReactivacion);
+      expect(error.codigo).toBe('validacion');
+      expect(obtenerStripe).not.toHaveBeenCalled();
+    });
+
+    test('sin link pendiente guardado -> crea un Checkout Session nuevo y lo persiste en el tenant', async () => {
+      const pool = mockPool();
+      const create = jest.fn().mockResolvedValue({ id: 'cs_test_nuevo', url: 'https://checkout.stripe.com/pay/cs_test_nuevo' });
+      obtenerStripe.mockReturnValue({ checkout: { sessions: { create } } });
+      pool.query
+        .mockResolvedValueOnce([[
+          { id: 7, suscripcion_ciclo: 'mensual', stripe_checkout_session_id_pendiente: null },
+        ]])
+        .mockResolvedValueOnce([[
+          { id: 7, slug: 'cliente1', nombre_empresa: 'Empresa Uno', plan_id: 3, suscripcion_ciclo: 'mensual', plan_nombre: 'Crece', precio_mensual: 499, precio_anual: 4990 },
+        ]])
+        .mockResolvedValueOnce([{}]); // UPDATE tenants SET stripe_checkout_session_id_pendiente
+
+      const resultado = await obtenerOCrearLinkPagoTenant('cliente1', { db: pool });
+
+      expect(resultado).toEqual({ checkoutUrl: 'https://checkout.stripe.com/pay/cs_test_nuevo' });
+      expect(create).toHaveBeenCalledTimes(1);
+      const [, params] = pool.query.mock.calls[2];
+      expect(params).toEqual(['cs_test_nuevo', 7]);
+    });
+
+    test('link pendiente guardado y todavía "open" en Stripe -> lo reusa, nunca crea uno nuevo', async () => {
+      const pool = mockPool();
+      const create = jest.fn();
+      const retrieve = jest.fn().mockResolvedValue({ status: 'open', url: 'https://checkout.stripe.com/pay/cs_test_viejo' });
+      obtenerStripe.mockReturnValue({ checkout: { sessions: { create, retrieve } } });
+      pool.query.mockResolvedValueOnce([[
+        { id: 7, suscripcion_ciclo: 'anual', stripe_checkout_session_id_pendiente: 'cs_test_viejo' },
+      ]]);
+
+      const resultado = await obtenerOCrearLinkPagoTenant('cliente1', { db: pool });
+
+      expect(resultado).toEqual({ checkoutUrl: 'https://checkout.stripe.com/pay/cs_test_viejo' });
+      expect(retrieve).toHaveBeenCalledWith('cs_test_viejo');
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    test('link pendiente guardado pero ya "complete"/vencido en Stripe -> genera uno nuevo', async () => {
+      const pool = mockPool();
+      const create = jest.fn().mockResolvedValue({ id: 'cs_test_regenerado', url: 'https://checkout.stripe.com/pay/cs_test_regenerado' });
+      const retrieve = jest.fn().mockResolvedValue({ status: 'complete', url: 'https://checkout.stripe.com/pay/cs_test_viejo' });
+      obtenerStripe.mockReturnValue({ checkout: { sessions: { create, retrieve } } });
+      pool.query
+        .mockResolvedValueOnce([[
+          { id: 7, suscripcion_ciclo: 'mensual', stripe_checkout_session_id_pendiente: 'cs_test_viejo' },
+        ]])
+        .mockResolvedValueOnce([[
+          { id: 7, slug: 'cliente1', nombre_empresa: 'Empresa Uno', plan_id: 3, suscripcion_ciclo: 'mensual', plan_nombre: 'Crece', precio_mensual: 499, precio_anual: 4990 },
+        ]])
+        .mockResolvedValueOnce([{}]);
+
+      const resultado = await obtenerOCrearLinkPagoTenant('cliente1', { db: pool });
+
+      expect(resultado).toEqual({ checkoutUrl: 'https://checkout.stripe.com/pay/cs_test_regenerado' });
+      expect(create).toHaveBeenCalledTimes(1);
     });
   });
 

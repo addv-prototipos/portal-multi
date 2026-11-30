@@ -2477,13 +2477,63 @@
   if (els.suscripcionEstatus) {
     els.suscripcionEstatus.addEventListener('input', actualizarVisibilidadLinkPago);
   }
+  function setGenerandoLinkPago(isLoading) {
+    if (!els.btnGenerarLinkPago) return;
+    els.btnGenerarLinkPago.disabled = isLoading;
+    els.btnGenerarLinkPago.setAttribute('aria-busy', String(isLoading));
+    els.btnGenerarLinkPago.textContent = isLoading ? 'Generando…' : 'Generar link de pago';
+  }
+
   if (els.btnGenerarLinkPago) {
-    els.btnGenerarLinkPago.addEventListener('click', () => {
-      // Honesto a propósito: Stripe todavía no está integrado de verdad
-      // (confirmado con el usuario, punto 416 — "por ahora usa solo
-      // mocks, al final integramos"). Nunca se genera una URL falsa.
-      if (els.suscripcionError) {
-        els.suscripcionError.textContent = 'La integración con Stripe para generar links de pago todavía está pendiente.';
+    els.btnGenerarLinkPago.addEventListener('click', async () => {
+      if (!slugActualEdicion) return;
+      const authHeader = getAuthHeader();
+      if (!authHeader) {
+        showLogin();
+        return;
+      }
+      if (els.suscripcionError) els.suscripcionError.textContent = '';
+
+      // Candado client-side: el ciclo real (guardado en BD) es el que
+      // valida el servidor, pero revisar también el valor YA seleccionado
+      // en el <select> evita un viaje de red cuando es obvio que falta
+      // guardar primero (decisión explícita del usuario: nunca puede
+      // quedar "Sin configurar" al generar el link).
+      if (els.suscripcionCiclo.value !== 'mensual' && els.suscripcionCiclo.value !== 'anual') {
+        els.suscripcionError.textContent = 'Selecciona un ciclo de facturación (mensual o anual) y guarda la suscripción antes de generar el link.';
+        els.suscripcionCiclo.focus();
+        return;
+      }
+
+      setGenerandoLinkPago(true);
+      try {
+        const res = await fetch(`${API_BASE}/tenants/${encodeURIComponent(slugActualEdicion)}/link-pago`, {
+          method: 'POST',
+          headers: { Authorization: authHeader, 'Content-Type': 'application/json' },
+        });
+        if (res.status === 401) {
+          clearSession();
+          showLogin();
+          return;
+        }
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          els.suscripcionError.textContent = data.error || 'No se pudo generar el link de pago.';
+          return;
+        }
+        try {
+          await navigator.clipboard.writeText(data.checkoutUrl);
+          showToast('Link de pago copiado al portapapeles.');
+        } catch (err) {
+          // Portapapeles bloqueado (permisos del navegador) — el link ya
+          // existe en Stripe, nunca se pierde: se muestra como texto para
+          // copiar a mano en vez de fallar en silencio.
+          els.suscripcionError.textContent = `No se pudo copiar automáticamente. Link: ${data.checkoutUrl}`;
+        }
+      } catch (err) {
+        els.suscripcionError.textContent = 'No se pudo conectar con el servidor.';
+      } finally {
+        setGenerandoLinkPago(false);
       }
     });
   }

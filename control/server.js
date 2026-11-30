@@ -1194,6 +1194,32 @@ app.put(
   })
 );
 
+// "Generar link de pago" (punto 417, requerimiento pendiente ya cerrado):
+// alta hecha por un operador de ADDV desde /control (no self-service) —
+// mismo Checkout recurrente real de Stripe que usa reactivación, nunca
+// una simulación. Bloquea con 400 si la suscripción no tiene un ciclo de
+// facturación guardado (mensual/anual) — nunca asume uno en silencio.
+// 200 { checkoutUrl } / 400 validación / 404 slug inexistente.
+app.post(
+  '/api/control/tenants/:slug/link-pago',
+  adminApiLimiter,
+  requireAdminAuth,
+  requireAdminArea(),
+  asyncHandler(async (req, res) => {
+    const { obtenerOCrearLinkPagoTenant, ErrorReactivacion } = require('./utils/reactivacionTenant');
+    try {
+      const resultado = await obtenerOCrearLinkPagoTenant(req.params.slug);
+      res.json({ ok: true, ...resultado });
+    } catch (err) {
+      if (err instanceof ErrorReactivacion) {
+        const estatus = err.codigo === 'no_encontrado' ? 404 : 400;
+        return res.status(estatus).json({ error: err.message, codigo: err.codigo });
+      }
+      throw err;
+    }
+  })
+);
+
 // Cuenta de demostración (punto 530, propuesta 3 — chip + confirmación):
 // acción propia, independiente del submit general de "Guardar cambios".
 // 200 actualizado / 400 datos que no pasan la validación / 404 slug

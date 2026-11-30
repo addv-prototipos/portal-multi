@@ -2296,14 +2296,16 @@
                   <span id="control-btn-guardar-suscripcion-label">Guardar suscripción</span>
                 </button>
               </div>
-              <!-- Punto 416: link de pago para reenviar por correo — stub
-                   honesto (Stripe aún no integrado, confirmado con el
-                   usuario). Solo visible con un estatus capturado distinto
-                   a "Pagada": no tiene sentido ofrecer un link de pago
-                   para una suscripción ya pagada o sin configurar. -->
+              <!-- Punto 417/en curso: Checkout real de Stripe (recurrente,
+                   mensual/anual según "Ciclo de facturación" ya guardado) —
+                   mismo mecanismo que reactivación, solo que esta alta la
+                   hace un operador de ADDV, no self-service. Solo visible
+                   con un estatus capturado distinto a "Pagada": no tiene
+                   sentido ofrecer un link de pago para una suscripción ya
+                   pagada o sin configurar. -->
               <div class="suscripcion-link-pago" id="control-suscripcion-link-pago" hidden>
                 <h3>Link de pago para esta empresa</h3>
-                <p class="field-hint">Genera un link para que el cliente pague y quede directo en su tenant al terminar.</p>
+                <p class="field-hint">Genera un link para que el cliente pague y quede directo en su tenant al terminar. Requiere guardar un ciclo de facturación (mensual o anual) primero.</p>
                 <button type="button" class="btn btn-secondary" id="control-btn-generar-link-pago">Generar link de pago</button>
               </div>
             </div>

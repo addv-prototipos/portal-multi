@@ -169,7 +169,7 @@ async function crearCheckoutSessionReactivacion(tenantId, { db = obtenerPool() }
     cancel_url: `${APP_BASE_URL}/${tenant.slug}/admin`,
   });
 
-  return { checkoutUrl: session.url };
+  return { checkoutUrl: session.url, sessionId: session.id };
 }
 
 // Entry point del link público (token del correo) — valida y arma el
@@ -178,6 +178,59 @@ async function crearCheckoutSessionReactivacion(tenantId, { db = obtenerPool() }
 async function crearCheckoutSessionDesdeToken(token, db = obtenerPool()) {
   const fila = await validarToken(token, db);
   return crearCheckoutSessionReactivacion(fila.tenant_id, { db });
+}
+
+// "Generar link de pago" de /control (requerimiento documentado en el
+// punto 417, "Generar link de pago debe crear una Payment Link real y
+// guardarla/reenviarla"): mismo mecanismo de Checkout recurrente que
+// reactivación — aquí la diferencia es que el alta la hace un operador de
+// ADDV (no self-service) y la entrega es copiar/pegar manual, no correo.
+// Reusa crearCheckoutSessionReactivacion tal cual, nunca duplica la
+// resolución de precio/IVA/tax rate.
+//
+// "Ciclo de facturación" NUNCA puede quedar "Sin configurar" al generar
+// (decisión explícita del usuario) — a diferencia de
+// crearCheckoutSessionReactivacion(), que por compatibilidad con
+// tenants viejos sin este campo asume 'mensual' en silencio si viene
+// NULL, aquí se bloquea con un error claro para que el operador guarde un
+// ciclo real primero.
+//
+// El checkout session se reusa mientras siga 'open' (persistido en
+// `stripe_checkout_session_id_pendiente`) — evita generar una Payment
+// Link nueva en Stripe cada vez que el operador vuelve a dar clic. No se
+// limpia al pagar (decisión explícita del usuario, "no es necesario
+// guardarlo" más allá de eso) — queda obsoleta sola en cuanto Stripe la
+// marca 'complete'/'expired', el siguiente clic la detecta y regenera.
+async function obtenerOCrearLinkPagoTenant(slug, { db = obtenerPool() } = {}) {
+  const [filas] = await db.query(
+    'SELECT id, suscripcion_ciclo, stripe_checkout_session_id_pendiente FROM tenants WHERE slug = ?',
+    [slug]
+  );
+  const tenant = filas[0];
+  if (!tenant) throw new ErrorReactivacion('Empresa no encontrada.', 'no_encontrado');
+  if (tenant.suscripcion_ciclo !== 'mensual' && tenant.suscripcion_ciclo !== 'anual') {
+    throw new ErrorReactivacion(
+      'Selecciona un ciclo de facturación (mensual o anual) y guarda la suscripción antes de generar el link.',
+      'validacion'
+    );
+  }
+
+  if (tenant.stripe_checkout_session_id_pendiente) {
+    try {
+      const stripe = await obtenerStripe();
+      const sesionExistente = await stripe.checkout.sessions.retrieve(tenant.stripe_checkout_session_id_pendiente);
+      if (sesionExistente.status === 'open') {
+        return { checkoutUrl: sesionExistente.url };
+      }
+    } catch (err) {
+      // Session id viejo/inválido en Stripe — se regenera abajo, nunca
+      // tronar por esto.
+    }
+  }
+
+  const { checkoutUrl, sessionId } = await crearCheckoutSessionReactivacion(tenant.id, { db });
+  await db.query('UPDATE tenants SET stripe_checkout_session_id_pendiente = ? WHERE id = ?', [sessionId, tenant.id]);
+  return { checkoutUrl };
 }
 
 // Webhook (enrutado desde stripePagos.js por metadata.tipo==='reactivacion').
@@ -311,6 +364,7 @@ module.exports = {
   ErrorReactivacion,
   crearCheckoutSessionReactivacion,
   crearCheckoutSessionDesdeToken,
+  obtenerOCrearLinkPagoTenant,
   manejarReactivacionConfirmada,
   archivarTrialsVencidosSinPago,
   validarToken,

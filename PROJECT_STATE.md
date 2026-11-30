@@ -33278,3 +33278,106 @@ terminar) y revertido real a producción después (modo `"produccion"`
 confirmado, llave `pk_live_...lcqh`/`RECAPTCHA` reales rehorneadas en
 `clarvo-Site`, verificado por `grep` en ambos bundles). Limpieza de
 contenedores huérfanos corrida, sin huérfanos pendientes.
+
+## Punto 531 — "Generar link de pago" de /control: Stripe real, cierra el requerimiento pendiente del punto 417 (27 nov 2026, trabajo local, sin desplegar)
+
+El usuario pidió completar la única pieza que seguía como stub honesto
+del punto 417: el botón "Generar link de pago" (tab "Suscripción" del
+modal "Editar empresa" de `/control`). Decisiones confirmadas por el
+usuario antes de implementar: (1) es una **suscripción recurrente real**
+(mensual o anual, según "Ciclo de facturación" — nunca puede quedar "Sin
+configurar" al generar), igual mecanismo que el Checkout del onboarding
+pero dado de alta por un operador de ADDV en vez de self-service; (2)
+entrega: **copiar al portapapeles**, el operador decide cómo mandarlo.
+
+Implementación — reusa `crearCheckoutSessionReactivacion()` (el mismo
+Checkout recurrente que ya usa reactivación de trial vencido, cero
+código de Stripe duplicado):
+- `control/utils/reactivacionTenant.js`: `crearCheckoutSessionReactivacion`
+  ahora también regresa `sessionId` (antes solo `checkoutUrl`). Nueva
+  `obtenerOCrearLinkPagoTenant(slug)`: bloquea con `ErrorReactivacion`
+  (`codigo:'validacion'`) si `suscripcion_ciclo` no es `'mensual'`/`'anual'`
+  — a diferencia de `crearCheckoutSessionReactivacion()`, que por
+  compatibilidad con tenants viejos asume `'mensual'` en silencio si
+  viene NULL; reusa el Checkout Session mientras siga `status:'open'` en
+  Stripe (persistido en la columna nueva); lo regenera solo si ya está
+  `'complete'`/`'expired'` o si el id guardado ya no es válido.
+- `control/scripts/ensureSchema.js`: columna nueva
+  `tenants.stripe_checkout_session_id_pendiente VARCHAR(255) NULL` — no
+  se limpia al pagar (decisión explícita del usuario, "no es necesario
+  guardarlo" más allá de mientras sigue pendiente): queda obsoleta sola
+  en cuanto Stripe la marca pagada/vencida.
+- `control/server.js`: `POST /api/control/tenants/:slug/link-pago`
+  (`requireAdminAuth` + `requireAdminArea()`, mismo patrón que el
+  endpoint de suscripción/demo ya existentes) → 200 `{checkoutUrl}` / 400
+  validación / 404 slug inexistente.
+- `frontend/control.js`/`control.html`: botón ya no escribe el aviso
+  "la integración con Stripe... está pendiente" — ahora llama al
+  endpoint, valida primero el ciclo YA seleccionado en el `<select>`
+  (evita un viaje de red si es obvio que falta guardar), copia
+  `checkoutUrl` con `navigator.clipboard.writeText` y confirma con
+  `showToast`; si el portapapeles falla (permisos del navegador), muestra
+  el link como texto para copiar a mano — nunca se pierde el link ya
+  generado en Stripe.
+
+El webhook (`checkout.session.completed` → `manejarReactivacionConfirmada`,
+enrutado por `metadata.tipo==='reactivacion'`) **no necesitó ningún
+cambio** — ya cubre a cualquier tenant con ese metadata sin importar si
+viene del link de 15 días de trial vencido o de este botón nuevo: marca
+`suscripcion_estatus='pagada'`, guarda `stripe_customer_id`/
+`stripe_subscription_id`, recalcula `suscripcion_expira_en` desde el
+ciclo, y reactiva el tenant si estaba archivado (no-op seguro si seguía
+`'activo'`).
+
+**Jest**: 5 tests nuevos en `control/test/unit/reactivacionTenant.test.js`
+(tenant inexistente, ciclo sin configurar bloquea sin tocar Stripe, crea
+y persiste un link nuevo, reusa uno `'open'` existente, regenera uno
+`'complete'`/vencido) + 2 tests existentes actualizados (ahora
+`sessionId` también viaja en el resultado). Suite completa de `control`:
+658/659 en verde (el 1 fallo es el timeout de cold-start ya documentado
+en el punto 459 — confirmado no-regresión corriendo ese archivo solo con
+`--testTimeout=20000`, 8/8 verde). `backend` sin tocar, 72/72 suites,
+1433/1433 tests, sigue en verde.
+
+**Prueba funcional real — CERRADA (28 nov 2026)**: contra Docker real
+(`docker compose build control frontend` + `up -d --force-recreate`,
+columna nueva confirmada creada sola por `ensureSchema`), con
+`stripe listen --forward-to localhost:8088/api/control/webhooks/stripe`
+corriendo (secreto actualizado en `.env` + recreate de `control`, mismo
+patrón que el punto 430). Tenant de prueba creado a mano por SQL directo
+(`prueba-linkpago-mensual`, plan Solicita, ciclo mensual, estatus
+`pendiente`, estado `activo` — sin pasar por `provisionar-tenant.js`,
+innecesario para este caso porque nada de este flujo toca la BD física
+del tenant). Verificado con clics reales (Chrome DevTools MCP):
+- `POST /api/control/tenants/:slug/link-pago` con Basic Auth real
+  (`admin:admin`) responde 200 con `checkoutUrl` real de Stripe test
+  mode; un segundo clic ANTES de pagar regresa la MISMA URL (reuso
+  confirmado, no crea una segunda Payment Link huérfana).
+- Bloqueo real: el mismo endpoint contra un tenant con
+  `suscripcion_ciclo IS NULL` (`t1`) responde 400
+  `{codigo:'validacion'}` sin tocar Stripe.
+- Checkout real abierto en navegador: marca CLARVO (logo navy/cian),
+  "Entorno de prueba", IVA 16% desglosado correcto (MXN 199.00 + 31.84 =
+  230.84). Pagado con tarjeta de prueba 4242 4242 4242 4242 (Stripe
+  Elements vive en un iframe cross-origin anidado que el snapshot de
+  accesibilidad no expone — se llenó con foco real + Tab/Shift+Tab,
+  nunca por uid directo, mismo gotcha ya documentado en el punto 503).
+- Webhook real recibido y procesado (200 en `checkout.session.completed`
+  e `invoice.payment_succeeded`, confirmado en el log de `stripe listen`)
+  — `tenants` quedó con `suscripcion_estatus='pagada'`,
+  `stripe_customer_id`/`stripe_subscription_id` reales,
+  `suscripcion_ciclo_inicia_en`/`suscripcion_expira_en` recalculados
+  correctamente (28 nov → 28 dic).
+- Un tercer clic DESPUÉS de pagada regenera un link nuevo (el viejo ya
+  no está `open` en Stripe) — confirma que nunca deja al operador
+  atorado con un link muerto.
+
+Limpieza real tras la prueba: suscripción de Stripe cancelada
+(`DELETE /v1/subscriptions/...`), fila del tenant de prueba borrada,
+`stripe listen` detenido. `STRIPE_WEBHOOK_SECRET` de `.env` (gitignored,
+nunca en el repo) quedó con el valor que emitió este `stripe listen` —
+inherente a cómo funciona el CLI en local (cada corrida emite uno
+nuevo, nunca hay un secreto "real" que restaurar para desarrollo local;
+el que había antes de esta sesión ya estaba igual de obsoleto, de una
+corrida anterior). Sin regresiones: `control` sigue `healthy`, sin
+errores en logs.

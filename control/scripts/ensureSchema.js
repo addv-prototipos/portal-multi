@@ -248,6 +248,15 @@ const COLUMNAS_NUEVAS = [
   // crecimientoTenantsHistorico, reporte de cupones) — nunca en el login,
   // el plan ni el cobro de la propia empresa marcada.
   { nombre: 'es_demo', definicion: 'TINYINT(1) NOT NULL DEFAULT 0' },
+  // Link de pago generado desde /control para regularizar una suscripción
+  // (punto en curso): guarda el Checkout Session id mientras sigue sin
+  // pagarse, para que "Generar link de pago" reuse el mismo link en vez
+  // de crear uno nuevo en Stripe cada vez que el operador le da clic — no
+  // se limpia al pagar (decisión explícita del usuario, "no es necesario
+  // guardarlo" más allá de eso): queda obsoleto solo, el checkout session
+  // ya no es reusable (status deja de ser 'open') y el siguiente clic
+  // genera uno nuevo si hiciera falta.
+  { nombre: 'stripe_checkout_session_id_pendiente', definicion: 'VARCHAR(255) NULL' },
 ];
 
 async function asegurarColumnasCicloVidaTenant(db) {
