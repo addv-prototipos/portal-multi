@@ -33399,3 +33399,37 @@ guardadas antes de tocar nada, alta real vía
 solo, borrado al terminar) y revertido real a producción (modo
 `"produccion"` y llave real `...lcqh`/reCAPTCHA real confirmados por
 `grep` en ambos bundles). Limpieza de huérfanos corrida.
+
+## Punto 531 (addendum) — Desplegado a producción, verificado real (30 nov 2026)
+
+Desplegado a Vultr (`clarvo.mx`): backup real (primary+control, tamaño
+verificado no-cero), modo mantenimiento activo durante el rebuild,
+`git archive HEAD` (nunca working tree) de `backend`+`control`+
+`frontend`+`docker`, checksums md5 de los 5 archivos tocados
+coincidiendo exacto local↔servidor, 3 imágenes reconstruidas, `control`+
+`frontend` recreados, mantenimiento se quitó solo al recrear `frontend`,
+limpieza de contenedores huérfanos. `stripe_checkout_session_id_pendiente`
+confirmada en `control_tenants.tenants` en producción sin paso extra (es
+columna del pool base de `control`, no de una base `tenant_*` — no aplica
+el paso de resincronización del punto 526).
+
+Stripe + reCAPTCHA a modo prueba → smoke-test obligatorio
+(`VULTR/smoke-test-onboarding.js --borrar`, playwright-core instalado en
+scratchpad fuera del repo): 1er intento timeout en el submit de Stripe
+(variabilidad ya documentada, anti-fraude invisible hasta 45s), 2do
+intento **verde completo** — alta real, webhook activó el tenant SOLO,
+tenant de prueba borrado limpio (baja + eliminación definitiva vía
+`/control`). Confirma que el deploy de este punto no rompió el flujo de
+onboarding (módulo no tocado, cero relación con "Generar link de pago").
+
+Restaurado a producción real tras la prueba: Stripe modo `producción`
+(confirmado, llave real `...lcqh`), reCAPTCHA real rehorneado en
+`clarvo-Site` (confirmado por el VALOR exacto de la llave en el bundle,
+nunca solo por el prefijo `6Le...` — la llave real empieza `6Lcx...`,
+distinta familia de prefijo que la llave de prueba de Google; un primer
+intento de verificación por prefijo dio falso negativo por este motivo,
+corregido buscando el valor real completo). Limpieza final de
+contenedores huérfanos corrida. Sitio en 200 en `/`, `/login`,
+`/api/health` todo el tiempo salvo la ventana de mantenimiento explícita.
+
+**Punto 417/531 queda CERRADO también en producción**, no solo local.
