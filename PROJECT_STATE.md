@@ -33279,7 +33279,7 @@ confirmado, llave `pk_live_...lcqh`/`RECAPTCHA` reales rehorneadas en
 `clarvo-Site`, verificado por `grep` en ambos bundles). Limpieza de
 contenedores huérfanos corrida, sin huérfanos pendientes.
 
-## Punto 531 — "Generar link de pago" de /control: Stripe real, cierra el requerimiento pendiente del punto 417 (27 nov 2026, trabajo local, sin desplegar)
+## Punto 531 — "Generar link de pago" de /control: Stripe real, cierra el requerimiento pendiente del punto 417 (27-30 nov 2026, CERRADO)
 
 El usuario pidió completar la única pieza que seguía como stub honesto
 del punto 417: el botón "Generar link de pago" (tab "Suscripción" del
@@ -33381,3 +33381,21 @@ nuevo, nunca hay un secreto "real" que restaurar para desarrollo local;
 el que había antes de esta sesión ya estaba igual de obsoleto, de una
 corrida anterior). Sin regresiones: `control` sigue `healthy`, sin
 errores en logs.
+
+**Desplegado a Vultr el 30 nov 2026**: retomado tras aparecer ya
+commiteado (`d5eea7c`) por otra sesión mientras esta verificaba el
+punto 530 en producción — verificado de nuevo de forma independiente
+antes de subir (sintaxis + Jest `control/` 42/42 suites, 659/659 tests,
+sin regresiones). Mismo procedimiento que el punto 530: backup real de
+ambas BD, modo mantenimiento, `git archive HEAD -- control frontend`,
+checksums md5 exactos contra el commit en los 5 archivos tocados,
+rebuild + `docker service update --force` de `control`/`frontend`
+(healthy, mantenimiento apagado solo), columna
+`stripe_checkout_session_id_pendiente` confirmada real en
+`control_tenants.tenants` de producción. Smoke-test obligatorio
+completo (Stripe/reCAPTCHA a modo prueba con las llaves reales
+guardadas antes de tocar nada, alta real vía
+`VULTR/smoke-test-onboarding.js --borrar`: webhook activó el tenant
+solo, borrado al terminar) y revertido real a producción (modo
+`"produccion"` y llave real `...lcqh`/reCAPTCHA real confirmados por
+`grep` en ambos bundles). Limpieza de huérfanos corrida.
