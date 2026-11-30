@@ -827,6 +827,44 @@ colores y radio de esquinas de mi portal desde Configuraciones, sin depender de 
 - *(Resuelve la idea pendiente "Autoservicio de marca/tema" listada en la sección 25 desde antes
   de esta implementación, y completa US-059 — la pantalla de logo en el panel que faltaba.)*
 
+### US-132 — Marcar una empresa como cuenta de demostración *(IMPLEMENTADA)*
+Como **super**, quiero marcar una empresa como "demo" desde el modal "Editar empresa" (switch con
+confirmación explícita), para poder usarla en demos/ventas sin que ensucie los números reales de
+ingresos y crecimiento de la plataforma.
+
+**Criterios de aceptación:**
+- Switch nuevo (`<button role="switch">`, nunca un `<label>`/`<input type="checkbox">`) junto al
+  título del modal, con pista "Real/Demo" — tocarlo abre un popover de confirmación explícito antes
+  de aplicar el cambio (mismo criterio de fricción deliberada que cancelar una suscripción).
+- Acción propia (`PUT /api/control/tenants/:slug/demo`), independiente del submit general de
+  "Guardar cambios" — se aplica al instante, sin esperar al resto del formulario.
+- La empresa marcada sigue operando exactamente igual dentro de su propia app (login, plan,
+  facturación real sin cambios) — solo se excluye de los 3 agregados cross-tenant que importan
+  dinero/crecimiento real de la plataforma: MRR/"Empresas activas", histórico de crecimiento/ciclo
+  de vida y reporte de cupones (`control/utils/financieroResumen.js`, `reporteCupones.js`).
+- Chip "Demo" visible junto al nombre en el listado de empresas de `/control` y en el título del
+  modal mientras esté marcada; reversible en cualquier momento con el mismo switch.
+
+### US-133 — Generar link de pago real desde `/control` para regularizar una suscripción *(IMPLEMENTADA)*
+Como **operador de control**, quiero generar un link de pago real de Stripe para una empresa con
+suscripción pendiente/no configurada, para que la empresa pueda pagar y regularizar su cuenta sin
+pasar por el wizard de onboarding completo.
+
+**Criterios de aceptación:**
+- Visible solo cuando el estatus de suscripción capturado es distinto de "Pagada"; bloqueado con
+  mensaje explícito si la empresa no tiene un ciclo de facturación (mensual/anual) guardado todavía
+  — nunca asume uno en silencio.
+- Crea un Checkout Session real de Stripe (suscripción recurrente, mensual o anual según el ciclo
+  guardado, IVA 16% desglosado) — mismo mecanismo que la reactivación de un trial vencido, nunca una
+  simulación ni un link falso.
+- El link se reutiliza mientras siga sin pagarse (persistido en el tenant) — un segundo clic antes
+  de pagar regresa la misma URL en vez de crear una Payment Link huérfana nueva en Stripe; tras
+  pagar, el siguiente clic genera un link nuevo si hiciera falta.
+- Entrega por copiar al portapapeles (con texto de respaldo si el navegador bloquea el portapapeles
+  — el link nunca se pierde, solo deja de copiarse solo).
+- Al completarse el pago, el webhook de Stripe actualiza la suscripción a "Pagada" con
+  `stripe_customer_id`/`stripe_subscription_id` reales, sin intervención manual.
+
 ---
 
 ## 17. Multi-tenant — Infraestructura (Operador / DevOps)

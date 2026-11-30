@@ -13,7 +13,7 @@ separado.
 | Componente | Versión actual | Cambios de esta versión |
 |---|---|---|
 | **Backend / `/admin`** (tenant y sin tenant) | **1.1.01** | Autosanado de importaciones de inventario abandonadas (job huérfano si el proceso muere a mitad de un catálogo grande, ver punto 458 de `PROJECT_STATE.md`). |
-| **Control (`/control`)** | **1.1.02** | Vista "Financiero" nueva (punto 467): KPIs reales en español llano (sin MRR/ARR/churn/LTV), utilidad neta mensual + acumulada, gasto operativo con captura manual, proyecciones de BI (regresión lineal, exponencial/logístico) dibujadas con línea punteada hacia el futuro. |
+| **Control (`/control`)** | **1.1.03** | Cuenta de demostración por tenant (punto 530, chip + confirmación, excluida de Financiero/cupones) + "Generar link de pago" con Checkout real de Stripe (punto 531, cierra el stub del punto 417). |
 
 Historial completo, punto por punto, con causa raíz y validación real de
 cada cambio: `PROJECT_STATE.md`.
@@ -1210,6 +1210,25 @@ script una vez.
     aprobado en la Auditoría de `/admin`, con una columna "Empresa" para
     que sea cross-tenant. A diferencia de `/admin`, nunca se puede
     apagar — es el panel de control mismo.
+- **Cuenta de demostración (punto 530)**: switch "Real/Demo" junto al
+  título del modal "Editar empresa" (con confirmación explícita antes de
+  aplicar) para marcar una empresa como demo/prueba interna — sigue
+  operando igual dentro de su propia app (login, plan, facturación real
+  sin cambios), pero se excluye de los 3 agregados cross-tenant que
+  importan dinero/crecimiento real de la plataforma: MRR/"Empresas
+  activas", histórico de crecimiento/ciclo de vida de "Financiero" y el
+  reporte de cupones. Chip "Demo" visible en el listado y en el título
+  del modal mientras esté marcada; reversible en cualquier momento.
+- **Generar link de pago real (punto 531, cierra el stub del punto
+  417)**: en la pestaña "Suscripción" del modal "Editar empresa", con un
+  estatus distinto de "Pagada" y un ciclo de facturación ya guardado,
+  "Generar link de pago" crea un Checkout Session real de Stripe
+  (suscripción recurrente, mensual/anual, IVA 16% desglosado) — mismo
+  mecanismo que la reactivación de un trial vencido. El link se reusa
+  mientras siga sin pagarse (persistido en el tenant, nunca crea una
+  Payment Link huérfana en Stripe); se entrega por copiar al
+  portapapeles. El webhook de Stripe confirma el pago y actualiza la
+  suscripción sin intervención manual.
 
 ### Desplegar `/control` en un servidor distinto
 

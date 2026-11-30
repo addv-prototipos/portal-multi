@@ -1808,3 +1808,83 @@ CLARVO Solicita — backfill de 2 capas (catálogo `planes` + espejo
 `ajustes_globales`. 44 tests nuevos/tocados, control 631/631. Nada
 desplegado.
 
+## 2026-11-26/30 — Incidente mas-computo, 4 propuestas de error handling, cuenta demo, link de pago
+
+C157 26-nov ● P526: incidente real en producción — tenant `mas-computo`
+sin las tablas `pedidos`/`pedido_historial` del punto 508 (CRM hace
+`LEFT JOIN` contra `pedidos` aunque no dependa de ese flag) —
+`control_tenants.tenants.pedidos_habilitado` seguía en 1 sin que el
+esquema físico se hubiera resincronizado. Nuevo script
+`VULTR/sincronizar-esquema-tenants.sh` (lee slugs `activo` reales,
+reinvoca `/internal/activar-tenant/:slug` por cada uno) — paso
+obligatorio documentado en el runbook tras CUALQUIER deploy que toque
+`ensureSchema()`.
+
+C158 27-nov ◆ P527: `fetchConReintentoSilencioso()` — reintenta solo
+502/503/504 y errores de red con backoff, nunca 401/403/404/400;
+conectado a los 9 loaders núcleo (Pedidos, CRM, Ventas, Gastos,
+Inventarios, Tickets, Usuarios, Auditoría, CxC) para reducir falsas
+alarmas por blips transitorios.
+
+C159 27-nov ◆ P528: botón "Reportar problema" en los estados de error
+existentes — modal de diagnóstico (empresa/módulo/código/hora),
+`POST /api/admin/reportar-error` genera folio y correo branded a
+soporte (best-effort si SMTP no está configurado). Conectado a los 9
+loaders del punto 527.
+
+C160 27-nov ◆ P529: propuesta B del mismo artifact — estado vacío a
+PANEL COMPLETO (ícono + copy tranquilizador + 2 botones reales) para
+Pedidos y CRM específicamente (los 2 únicos loaders núcleo que ya usaban
+`aplicarErrorInline()` en vez de `aplicarErrorTabla()` — ahí un banner
+compacto habría desplazado la toolbar/filtros). Los otros 7 loaders se
+quedan con la propuesta A. 527-529 desplegados a Vultr el mismo día.
+
+C161 27-28nov 🎯 P530: cuenta de demostración en `/control` — propuesta
+3 (chip + confirmación) de una sesión anterior, aprobada pero nunca
+implementada en código real (sesión se cayó por bloqueo de org en
+Claude Code a mitad del trabajo). Retomada: columna `es_demo`
+(`control_tenants.tenants`), switch nuevo `.demo-toggle`
+(`<button role="switch">`, nunca `<label>` — inmune al choque de
+especificidad que ya rompió al switch viejo de este mismo modal), acción
+propia vía `PUT /api/control/tenants/:slug/demo` con popover de
+confirmación. Excluye al tenant marcado de los 3 agregados cross-tenant
+de dinero/crecimiento real (`financieroResumen.js` — las 9 queries del
+archivo —, `reporteCupones.js` vía `LEFT JOIN`), nunca de
+`backend/`/`requiereFeature()` (no es un flag de gobierno, es puramente
+administrativo). Probado con clics reales en Docker/MySQL local
+(toggle, persistencia, reversibilidad, "Empresas activas" bajando de 5 a
+4 en Financiero). Jest control 654/654. Desplegado a Vultr el mismo
+procedimiento de siempre: backup real, modo mantenimiento, checksums
+md5 exactos, smoke-test completo con Stripe/reCAPTCHA prueba→producción
+revertidos y verificados.
+
+C162 30-nov ○ Hallazgo de concurrencia: al verificar el deploy del
+punto 530 en producción, apareció un commit nuevo (`d5eea7c`, punto
+417/531) de OTRA sesión trabajando en paralelo sobre el mismo working
+tree — mismo patrón ya documentado en CLAUDE.md (punto 466/525, "dos
+sesiones compartiendo working tree"). No asumido como ya probado solo
+porque el commit lo afirmaba: verificado de nuevo de forma
+independiente (sintaxis + Jest control 42/42 suites, 659/659 tests)
+antes de desplegar.
+
+C163 30-nov 🎯 P531: "Generar link de pago" de `/control` — cierra el
+stub honesto del punto 416/417 ("la integración con Stripe todavía está
+pendiente"). Reusa `crearCheckoutSessionReactivacion()` (mismo mecanismo
+que reactivación de trial vencido) vía `obtenerOCrearLinkPagoTenant()` —
+bloquea si el tenant no tiene ciclo de facturación guardado, persiste el
+`stripe_checkout_session_id_pendiente` para reusar el link mientras siga
+`open` en Stripe (nunca crea una Payment Link huérfana). Entrega por
+portapapeles, con texto de respaldo si el navegador bloquea el
+clipboard. Probado real contra Docker + Stripe test mode por la otra
+sesión (pago con tarjeta de prueba, webhook confirmado,
+`suscripcion_estatus` → "pagada"). Desplegado a Vultr mismo
+procedimiento: backup, mantenimiento, checksums, smoke-test con
+Stripe/reCAPTCHA revertidos y verificados, limpieza de huérfanos.
+
+C164 30-nov ✓ Documentación consolidada tras ambos despliegues:
+`PROJECT_STATE.md` (puntos 530/531 con confirmación real de deploy),
+`CLAUDE.md`/`AGENTS.md` (gotcha nuevo: `es_demo` NO es flag de gobierno,
+nunca propagarlo a `requiereFeature()`), `pendientes.html` (fila v-530
+verde), `README.md` (sección "App de control" + tabla de versionado,
+`control` 1.1.02→1.1.03), `US.md` (US-132/US-133 nuevas, sección 16).
+
