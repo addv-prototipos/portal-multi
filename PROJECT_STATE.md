@@ -33382,36 +33382,20 @@ el que había antes de esta sesión ya estaba igual de obsoleto, de una
 corrida anterior). Sin regresiones: `control` sigue `healthy`, sin
 errores en logs.
 
-**Desplegado a Vultr el 30 nov 2026**: retomado tras aparecer ya
-commiteado (`d5eea7c`) por otra sesión mientras esta verificaba el
-punto 530 en producción — verificado de nuevo de forma independiente
-antes de subir (sintaxis + Jest `control/` 42/42 suites, 659/659 tests,
-sin regresiones). Mismo procedimiento que el punto 530: backup real de
-ambas BD, modo mantenimiento, `git archive HEAD -- control frontend`,
-checksums md5 exactos contra el commit en los 5 archivos tocados,
-rebuild + `docker service update --force` de `control`/`frontend`
-(healthy, mantenimiento apagado solo), columna
-`stripe_checkout_session_id_pendiente` confirmada real en
-`control_tenants.tenants` de producción. Smoke-test obligatorio
-completo (Stripe/reCAPTCHA a modo prueba con las llaves reales
-guardadas antes de tocar nada, alta real vía
-`VULTR/smoke-test-onboarding.js --borrar`: webhook activó el tenant
-solo, borrado al terminar) y revertido real a producción (modo
-`"produccion"` y llave real `...lcqh`/reCAPTCHA real confirmados por
-`grep` en ambos bundles). Limpieza de huérfanos corrida.
-
-## Punto 531 (addendum) — Desplegado a producción, verificado real (30 nov 2026)
-
-Desplegado a Vultr (`clarvo.mx`): backup real (primary+control, tamaño
-verificado no-cero), modo mantenimiento activo durante el rebuild,
-`git archive HEAD` (nunca working tree) de `backend`+`control`+
-`frontend`+`docker`, checksums md5 de los 5 archivos tocados
-coincidiendo exacto local↔servidor, 3 imágenes reconstruidas, `control`+
-`frontend` recreados, mantenimiento se quitó solo al recrear `frontend`,
-limpieza de contenedores huérfanos. `stripe_checkout_session_id_pendiente`
-confirmada en `control_tenants.tenants` en producción sin paso extra (es
-columna del pool base de `control`, no de una base `tenant_*` — no aplica
-el paso de resincronización del punto 526).
+**Desplegado a Vultr el 30 nov 2026** — **dos sesiones en paralelo
+desplegaron este mismo commit (`d5eea7c`) de forma independiente, sin
+conflicto real** (una lo encontró ya commiteado mientras verificaba el
+punto 530 en producción, la otra lo subió directo): backup real de
+ambas BD (tamaño verificado no-cero), modo mantenimiento activo durante
+el rebuild, `git archive HEAD -- backend control frontend docker`
+(nunca working tree), checksums md5 exactos local↔servidor en los 5
+archivos tocados, sintaxis + Jest `control/` verificados de nuevo antes
+de subir (42/42 suites, 659/659 tests, sin regresiones), 3 imágenes
+reconstruidas, `control`+`frontend` recreados (healthy, mantenimiento se
+quitó solo), columna `stripe_checkout_session_id_pendiente` confirmada
+real en `control_tenants.tenants` de producción sin paso extra (es del
+pool base de `control`, no de una base `tenant_*` — no aplica la
+resincronización del punto 526).
 
 Stripe + reCAPTCHA a modo prueba → smoke-test obligatorio
 (`VULTR/smoke-test-onboarding.js --borrar`, playwright-core instalado en
@@ -33428,8 +33412,8 @@ Restaurado a producción real tras la prueba: Stripe modo `producción`
 nunca solo por el prefijo `6Le...` — la llave real empieza `6Lcx...`,
 distinta familia de prefijo que la llave de prueba de Google; un primer
 intento de verificación por prefijo dio falso negativo por este motivo,
-corregido buscando el valor real completo). Limpieza final de
-contenedores huérfanos corrida. Sitio en 200 en `/`, `/login`,
-`/api/health` todo el tiempo salvo la ventana de mantenimiento explícita.
+corregido buscando el valor real completo). Limpieza de huérfanos
+corrida. Sitio en 200 en `/`, `/login`, `/api/health` todo el tiempo
+salvo la ventana de mantenimiento explícita.
 
 **Punto 417/531 queda CERRADO también en producción**, no solo local.
