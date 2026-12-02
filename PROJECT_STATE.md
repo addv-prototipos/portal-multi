@@ -33480,4 +33480,25 @@ con sus 2 upscales reales de antes (disco + usuario), sin residuo.
 Ambos correos se enviaron de verdad (SMTP default de plataforma, sin
 error) — pendiente solo confirmar visualmente el contenido del correo
 recibido (asunto `[PRIORITARIO]`, filas "Tenant"/"Perfil"/"Prioridad") si
-se quiere verificación adicional. **Pendiente: desplegar a producción.**
+se quiere verificación adicional.
+
+**Desplegado a producción (Vultr, clarvo.mx), 2 dic 2026, CERRADO**:
+commit `482ed86`. Backup real tomado antes (`primary-20261202-200431.sql`
+7.3 MB, `control-20261202-200431.sql` 4.1 MB). Modo mantenimiento activo
+durante el rebuild (`/login` en 503, `/kerberos` exento en 301). Código
+subido vía `git archive HEAD` (nunca el working tree), checksums MD5 de
+los 4 archivos tocados verificados idénticos local vs. servidor.
+`docker build` + `docker service update --force` de `backend`/`frontend`
+— convergieron ambos, mantenimiento se quitó solo al recrear `frontend`
+(contenedor nuevo sin el centinela). Sitio en 200 (`/login`, `/api/health`)
+de inmediato. Stripe + reCAPTCHA a modo prueba → `node
+VULTR/smoke-test-onboarding.js --borrar` (playwright-core instalado en
+scratchpad, fuera del repo) **verde completo**: alta real, webhook activó
+el tenant solo (`smoke-test-1796242089747`), borrado limpio después.
+Restaurado a producción real: Stripe `"modo":"produccion"` confirmado
+(llave `...lcqh`), reCAPTCHA real rehorneado en `clarvo-Site` y
+verificado por el VALOR exacto de la llave en el bundle
+(`6LcxHh0u...` en `publicEnv.CNzdPQlP.js`, nunca solo por el prefijo).
+Limpieza de huérfanos corrida (`clarvo-limpieza.service`). Sin tocar
+`ensureSchema()` en este punto — no aplica el paso de resincronizar
+tenants del punto 526.
