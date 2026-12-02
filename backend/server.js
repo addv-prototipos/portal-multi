@@ -5289,12 +5289,14 @@ app.get(
       mecanismo: req.adminMecanismo,
       editable: editable && !!datos,
       datos,
-      // Ícono de soporte del header: a propósito MÁS angosto que
-      // `esCuentaRaiz` de abajo (que sí cuenta admin_users para "Datos de
-      // pago") — admin_users es el propio staff de Clarvo, no tiene
-      // sentido ofrecerle un botón para contactar a Clarvo. Solo la
-      // cuenta raíz real del tenant/sitio base (perfil_bd, es_cuenta_raiz=1).
-      soporteDisponible: editable && !!datos && esCuentaRaiz,
+      // Ícono de soporte del header: disponible para CUALQUIER perfil real
+      // del tenant/sitio base (administrador, fiscal, ventas, inventario —
+      // no solo la cuenta raíz, decisión explícita del usuario). Sigue sin
+      // mostrarse a `admin_users` (staff de Clarvo, no tiene sentido que se
+      // contacte a sí mismo) ni a credenciales API/usuario de sucursal
+      // (`editable`/`datos` ya los excluye, son el mismo candado que ya
+      // acota "Mi Cuenta" a mecanismo `perfil_bd`).
+      soporteDisponible: editable && !!datos,
     };
 
     // Identidad de la empresa/tenant + conteo de operadores: solo
@@ -5586,10 +5588,45 @@ async function esRaizClienteReal(req) {
   return !!(filas[0] && filas[0].es_cuenta_raiz);
 }
 
-// Asistente de soporte (ícono de audífonos en el header, punto en curso):
-// mismo candado exacto que el gate de Términos y Condiciones de arriba
-// (esRaizClienteReal — nunca admin_users, es el propio staff de Clarvo) —
-// nunca confiar solo en que el frontend ocultó el ícono. Sin fila de BD
+// Candado real del ticket de soporte: CUALQUIER perfil con fila propia en
+// `usuarios` (administrador/fiscal/ventas/inventario — mecanismo
+// 'perfil_bd'), ya no solo la cuenta raíz — decisión explícita del
+// usuario, 2026-12-02. A propósito es un candado DISTINTO al de
+// esRaizClienteReal (ese sigue siendo solo-raíz, lo sigue usando el gate
+// de Términos y Condiciones más abajo, sin tocar). admin_users (staff de
+// Clarvo) y las credenciales API/usuario de sucursal quedan fuera: no son
+// una persona real con quien seguir la conversación de soporte.
+function esOperadorRealTenant(req) {
+  return req.adminMecanismo === 'perfil_bd';
+}
+
+// Soporte prioritario 24/7 es un upscale real del catálogo
+// (`control_tenants.funcionalidades_upscale`, ver tenantUpscaleCompra.js)
+// — si el tenant lo tiene activo, el ticket se marca para que Clarvo lo
+// atienda primero. Sitio base (sin tenant) nunca tiene upscales que
+// comprar, así que siempre es prioridad normal.
+async function tenantTienePrioridadSoporte(req) {
+  if (!req.tenant || !req.tenant.id) return false;
+  try {
+    const [filas] = await obtenerPoolControl().query(
+      `SELECT tua.id
+         FROM tenant_upscales_activos tua
+         JOIN funcionalidades_upscale fu ON fu.id = tua.funcionalidad_id
+        WHERE tua.tenant_id = ? AND tua.activo = 1 AND fu.nombre = 'Soporte prioritario 24/7'
+        LIMIT 1`,
+      [req.tenant.id]
+    );
+    return filas.length > 0;
+  } catch (_) {
+    // Sin esta columna/tabla disponible por lo que sea, nunca se sube de
+    // prioridad por error — se degrada a normal, nunca truena el ticket.
+    return false;
+  }
+}
+
+// Asistente de soporte (ícono de audífonos en el header): abierto a
+// cualquier operador real del tenant (ver esOperadorRealTenant) — nunca
+// confiar solo en que el frontend mostró/ocultó el ícono. Sin fila de BD
 // propia (mismo criterio que "Solicitar aclaraciones"): el folio se arma
 // del timestamp, no hay tabla nueva que mantener.
 app.post(
@@ -5597,8 +5634,8 @@ app.post(
   adminApiLimiter,
   requireAdminAuth,
   asyncHandler(async (req, res) => {
-    if (!(await esRaizClienteReal(req))) {
-      return res.status(403).json({ error: 'Esta opción solo está disponible para la cuenta raíz.' });
+    if (!esOperadorRealTenant(req)) {
+      return res.status(403).json({ error: 'Esta opción solo está disponible para cuentas del panel de administración.' });
     }
 
     const body = req.body || {};
@@ -5642,20 +5679,30 @@ app.post(
     const urlPortal = detectarUrlPortal(req);
     const configGlobalSoporte = await getConfiguracionGlobal();
     const colores = coloresCorreoTenant(req);
+    const prioritario = await tenantTienePrioridadSoporte(req);
+    const PERFIL_ETIQUETA = {
+      administrador: 'Administrador',
+      fiscal: 'Fiscal',
+      ventas: 'Ventas',
+      inventario: 'Inventario',
+    };
 
     const { html, texto, adjuntos } = construirCorreoBase({
       marca: marcaDelTenant(req),
       logoUrl: logoUrlDelTenant(req, urlPortal, configGlobalSoporte),
       colorPrimario: colores.primario,
       colorAccent: colores.acento,
-      eyebrow: 'Solicitud de soporte',
+      eyebrow: prioritario ? 'Solicitud de soporte — PRIORITARIA' : 'Solicitud de soporte',
       titulo: `Folio ${folio}`,
       filas: [
         {
           etiqueta: 'Empresa',
           valor: escapeHtmlCorreo(req.tenant ? req.tenant.nombreEmpresa || req.tenant.slug : 'Sitio base'),
         },
+        { etiqueta: 'Tenant (slug)', valor: escapeHtmlCorreo(req.tenant ? req.tenant.slug : 'sitio base') },
+        { etiqueta: 'Prioridad', valor: prioritario ? 'Alta — soporte prioritario 24/7 contratado' : 'Normal' },
         { etiqueta: 'Usuario', valor: escapeHtmlCorreo(req.adminUser) },
+        { etiqueta: 'Perfil', valor: escapeHtmlCorreo(PERFIL_ETIQUETA[req.adminPerfil] || req.adminPerfil || '') },
         { etiqueta: 'Nombre de contacto', valor: escapeHtmlCorreo(nombre) },
         { etiqueta: 'Correo de contacto', valor: escapeHtmlCorreo(correo) },
         { etiqueta: 'Teléfono de contacto', valor: escapeHtmlCorreo(telefono) },
@@ -5670,7 +5717,7 @@ app.post(
     try {
       await enviarCorreo({
         destinatario: 'admin.proyectos@addv.mx',
-        asunto: `Soporte ${folio} — ${req.tenant ? req.tenant.slug : 'sitio base'}`,
+        asunto: `${prioritario ? '[PRIORITARIO] ' : ''}Soporte ${folio} — ${req.tenant ? req.tenant.slug : 'sitio base'}`,
         cuerpo: texto,
         html,
         adjuntos: [...adjuntos, ...adjuntosCorreo],
@@ -5681,7 +5728,7 @@ app.post(
       return res.status(500).json({ error: 'No se pudo enviar tu solicitud. Intenta de nuevo en unos minutos.' });
     }
 
-    res.json({ ok: true, folio });
+    res.json({ ok: true, folio, prioritario });
   })
 );
 

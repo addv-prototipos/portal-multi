@@ -1428,6 +1428,7 @@
     terminosGateOverlay: document.getElementById('terminos-gate-overlay'),
     terminosGateVersion: document.getElementById('terminos-gate-version'),
     terminosGateScroll: document.getElementById('terminos-gate-scroll'),
+    terminosGateSkipBtn: document.getElementById('terminos-gate-skip-btn'),
     terminosGateFill: document.getElementById('terminos-gate-fill'),
     terminosGatePct: document.getElementById('terminos-gate-pct'),
     terminosGateChk: document.getElementById('terminos-gate-chk'),
@@ -4741,6 +4742,15 @@
       actualizarCitaTerminos();
       terminosGateAbierta = true;
       els.terminosGateOverlay.hidden = false;
+      els.terminosGateScroll.scrollTop = 0;
+      if (els.terminosGateSkipBtn) els.terminosGateSkipBtn.hidden = false;
+      // Si el documento no alcanza a generar scroll real (texto corto,
+      // modal alto, zoom del navegador, etc.) el evento 'scroll' nunca
+      // dispara y el gate se queda trabado en "0% leído" para siempre —
+      // bug real reportado en Chrome Y Firefox, no exclusivo de uno.
+      // Recalcular una vez al abrir cubre ese caso (max<=0 → 100% directo)
+      // sin esperar ningún gesto del usuario.
+      requestAnimationFrame(actualizarProgresoTerminos);
     } catch (_) {
       // Sin conexión momentánea al revisar el gate: no bloquea el login
       // por esto — se vuelve a revisar en el siguiente login.
@@ -4827,17 +4837,32 @@
       : 'He llegado al final y acepto estos Términos y Condiciones en nombre de mi empresa.';
   }
 
+  function actualizarProgresoTerminos() {
+    const el = els.terminosGateScroll;
+    const max = el.scrollHeight - el.clientHeight;
+    const pct = max <= 0 ? 100 : Math.min(100, Math.round((el.scrollTop / max) * 100));
+    els.terminosGateFill.style.width = `${pct}%`;
+    els.terminosGatePct.textContent = `${pct}% leído`;
+    if (els.terminosGateSkipBtn) els.terminosGateSkipBtn.hidden = pct >= 99;
+    if (pct >= 99) {
+      terminosGateScrollCompleto = true;
+      actualizarEstadoChkTerminos();
+    }
+  }
+
   if (els.terminosGateScroll) {
-    els.terminosGateScroll.addEventListener('scroll', () => {
+    els.terminosGateScroll.addEventListener('scroll', actualizarProgresoTerminos);
+  }
+
+  // Rescate para Firefox/entradas donde el scroll interno del modal no
+  // avanza (punto en curso, reportado por el usuario): salta al final del
+  // documento a mano en vez de depender de que el gesto de scroll real
+  // funcione — desbloquea el checkbox igual que leerlo completo.
+  if (els.terminosGateSkipBtn) {
+    els.terminosGateSkipBtn.addEventListener('click', () => {
       const el = els.terminosGateScroll;
-      const max = el.scrollHeight - el.clientHeight;
-      const pct = max <= 0 ? 100 : Math.min(100, Math.round((el.scrollTop / max) * 100));
-      els.terminosGateFill.style.width = `${pct}%`;
-      els.terminosGatePct.textContent = `${pct}% leído`;
-      if (pct >= 99) {
-        terminosGateScrollCompleto = true;
-        actualizarEstadoChkTerminos();
-      }
+      el.scrollTop = el.scrollHeight;
+      actualizarProgresoTerminos();
     });
   }
 
@@ -8745,9 +8770,10 @@
   });
 
   // ============================================================
-  // Asistente de soporte (ícono de audífonos, header) — SOLO cuenta
-  // raíz (ver cargarEstadoSoporteAsistente/soporteContactoActual
-  // arriba). Chat paso a paso: busca en preguntas frecuentes primero,
+  // Asistente de soporte (ícono de audífonos, header) — disponible para
+  // cualquier perfil real del tenant (ver cargarEstadoSoporteAsistente/
+  // soporteContactoActual arriba; el candado real vive en el backend,
+  // esOperadorRealTenant). Chat paso a paso: busca en preguntas frecuentes primero,
   // confirma datos de contacto, y si no se resuelve levanta un ticket
   // real por correo (POST /api/admin/soporte/ticket, re-validado en
   // el backend — el ícono oculto aquí nunca es el candado real).
@@ -9089,7 +9115,7 @@
         'bot',
         `
         <p>Listo, quedó registrado con el folio <span class="soporte-folio">${soporteEscape(data.folio)}</span>.</p>
-        <p>Te contactaremos a ${soporteEscape(soporteEstado.correo)} en breve.</p>
+        <p>Te contactaremos a ${soporteEscape(soporteEstado.correo)} en breve${data.prioritario ? ', con atención prioritaria por tu plan' : ''}.</p>
       `
       );
       els.soportePanelSub.textContent = `Folio ${data.folio}`;

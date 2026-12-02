@@ -33417,3 +33417,67 @@ corrida. Sitio en 200 en `/`, `/login`, `/api/health` todo el tiempo
 salvo la ventana de mantenimiento explícita.
 
 **Punto 417/531 queda CERRADO también en producción**, no solo local.
+
+## Punto 532 — Asistente de soporte (ícono de audífonos) abierto a todos los perfiles + prioridad real en el correo (2 dic 2026, CERRADO, solo local)
+
+Decisión explícita del usuario: el botón de soporte ya no es solo-cuenta-
+raíz — cualquier perfil real del tenant (administrador/fiscal/ventas/
+inventario) debe poder abrirlo. Cambios:
+
+1. `backend/server.js` `GET /api/admin/mi-cuenta`: `soporteDisponible`
+   pasó de `editable && !!datos && esCuentaRaiz` a `editable && !!datos`
+   — sigue excluyendo `admin_users` (staff de Clarvo) y credenciales API/
+   usuario de sucursal (ninguno tiene fila en `usuarios`), ya no excluye
+   a un administrador/fiscal/ventas/inventario no-raíz.
+2. `POST /api/admin/soporte/ticket`: candado nuevo `esOperadorRealTenant()`
+   (`req.adminMecanismo === 'perfil_bd'`) — a propósito DISTINTO de
+   `esRaizClienteReal()`, que sigue intacta y solo-raíz para el gate de
+   Términos y Condiciones (línea ~5798/5827, sin tocar).
+3. Prioridad real: `tenantTienePrioridadSoporte(req)` consulta
+   `control_tenants.tenant_upscales_activos JOIN funcionalidades_upscale`
+   (vía `obtenerPoolControl()`, ya existía como catálogo con la fila real
+   "Soporte prioritario 24/7", id 1, nunca antes conectada a nada
+   funcional) — si el tenant lo tiene `activo=1`, el ticket sale con
+   `eyebrow` "— PRIORITARIA", fila "Prioridad: Alta" y asunto con prefijo
+   `[PRIORITARIO]`; si no, "Prioridad: Normal". Sitio base (sin
+   `req.tenant`) siempre normal. Cualquier error leyendo Control degrada a
+   normal, nunca tumba el ticket (mismo criterio que otras lecturas
+   cross-DB de solo lectura).
+4. Correo también gana "Tenant (slug)" (antes solo "Empresa", que podía
+   mostrar el nombre comercial sin el identificador técnico) y "Perfil"
+   (qué tipo de usuario — administrador/fiscal/ventas/inventario — mandó
+   el ticket, útil ahora que ya no es siempre la cuenta raíz).
+5. Frontend (`admin.js`): comentario de cabecera del asistente
+   actualizado (ya no dice "SOLO cuenta raíz"); el mensaje de éxito del
+   chat agrega "con atención prioritaria por tu plan" cuando
+   `data.prioritario` viene en `true`.
+
+Sin cambios de esquema (la tabla `funcionalidades_upscale`/
+`tenant_upscales_activos` ya existía completa desde el upscale de
+"Soporte prioritario 24/7"). No requiere mapeo nuevo en `/control`: no es
+un módulo nuevo ni un flag de tenant nuevo, es una ampliación de quién
+(perfil) ve un botón que ya existía para todos los tenants por igual.
+
+Probado: `node --check` en ambos archivos, suite completa de `backend`
+(`test/unit` + `test/integration`, 1449/1449 verde, sin regresiones —
+ningún test existente asumía el candado viejo). Rebuild + recreate local
+de `backend`/`frontend`.
+
+**Prueba funcional con clics reales (Chrome DevTools MCP), CERRADA**: tenant
+`panes` real, perfil `fiscal` (`CONTA`, password_hash sobrescrito solo para
+esta prueba — cuenta de prueba sin uso documentado previo). (1) Ícono
+"Soporte" visible en el header con sesión fiscal — confirma el gate
+abierto para perfiles no-raíz. (2) Con nombre/teléfono vacíos en BD, el
+chat marcó "sin capturar" y bloqueó el avance hasta completarlos —
+confirma "todos los campos llenos" antes de poder enviar. (3) Ticket real
+sin upscale activo → folio `SOP-MX6IYNAX`, mensaje de cierre SIN mención
+de prioridad (Normal, correcto). (4) Insertada fila temporal en
+`tenant_upscales_activos` (funcionalidad 1, "Soporte prioritario 24/7")
+para el tenant 30 (panes) → segundo ticket real → folio `SOP-MX6J0BH0`,
+mensaje de cierre "...con atención prioritaria por tu plan" (confirma la
+rama Alta). Fila temporal borrada después de la prueba — `panes` quedó
+con sus 2 upscales reales de antes (disco + usuario), sin residuo.
+Ambos correos se enviaron de verdad (SMTP default de plataforma, sin
+error) — pendiente solo confirmar visualmente el contenido del correo
+recibido (asunto `[PRIORITARIO]`, filas "Tenant"/"Perfil"/"Prioridad") si
+se quiere verificación adicional. **Pendiente: desplegar a producción.**
