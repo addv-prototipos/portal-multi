@@ -176,6 +176,7 @@ describe('utils/tenantContext.js', () => {
         suscripcionBloqueo: { bloqueada: false },
         suscripcionEstatus: null,
         suscripcionExpiraEn: null,
+        modoVenta: 'producto',
       });
       expect(obtenerPoolTenant).toHaveBeenCalledWith(
         expect.objectContaining({ slug: 'cliente1', host: 'mysql', database: 'tenant_cliente1', user: 'app' })

@@ -794,6 +794,29 @@ async function ensureSchema(db = pool) {
     await db.query('ALTER TABLE ordenes_compra ADD COLUMN creado_por VARCHAR(200) NULL');
   }
 
+  // Arquitectura A, modo "salon" (punto en curso): colaborador que
+  // atendió esta venta — opcional, sin FK (mismo criterio que
+  // producto_id de esta misma tabla, control_app/app no siempre tienen
+  // REFERENCES en tablas que lo ameritarían).
+  if (!nombresColumnasOrdenesCompra.includes('colaborador_id')) {
+    await db.query('ALTER TABLE ordenes_compra ADD COLUMN colaborador_id INT NULL');
+  }
+
+  // Arquitectura A, modo "farmacia" (punto en curso): cédula profesional
+  // del médico que prescribió — exigida UNA vez por venta (no por línea)
+  // cuando el carrito incluye algún producto con requiere_receta=1, texto
+  // o foto, cualquiera de los dos basta. Vive aquí (no en orden_productos)
+  // porque es un dato de la venta completa, igual que colaborador_id.
+  if (!nombresColumnasOrdenesCompra.includes('cedula_profesional_texto')) {
+    await db.query('ALTER TABLE ordenes_compra ADD COLUMN cedula_profesional_texto VARCHAR(50) NULL');
+  }
+  if (!nombresColumnasOrdenesCompra.includes('cedula_profesional_foto_key')) {
+    await db.query('ALTER TABLE ordenes_compra ADD COLUMN cedula_profesional_foto_key VARCHAR(255) NULL');
+  }
+  if (!nombresColumnasOrdenesCompra.includes('cedula_profesional_foto_mime')) {
+    await db.query('ALTER TABLE ordenes_compra ADD COLUMN cedula_profesional_foto_mime VARCHAR(50) NULL');
+  }
+
   const [checksOrdenCantidad] = await db.query(
     `SELECT CONSTRAINT_NAME FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS
      WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'ordenes_compra'
@@ -1535,13 +1558,44 @@ async function ensureSchema(db = pool) {
   const [colsFechaExpiracion] = await db.query(
     `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'productos'`
   );
-  if (!colsFechaExpiracion.map((c) => c.COLUMN_NAME).includes('fecha_expiracion')) {
+  const nombresColumnasProductosGiro = colsFechaExpiracion.map((c) => c.COLUMN_NAME);
+  if (!nombresColumnasProductosGiro.includes('fecha_expiracion')) {
     await db.query('ALTER TABLE productos ADD COLUMN fecha_expiracion DATE NULL');
     await db.query('ALTER TABLE productos ADD KEY idx_productos_fecha_expiracion (fecha_expiracion)');
   }
   await db.query(
     `UPDATE productos SET fecha_expiracion = NULL WHERE tipo = 'servicio' AND fecha_expiracion IS NOT NULL`
   );
+
+  // Arquitectura A ("Registrar venta" por giro de negocio, punto en
+  // curso): 2 flags booleanos simples a nivel producto, uno por giro —
+  // DEFAULT 0 en ambos, nadie los tenía antes de esta columna. Solo se
+  // muestran/usan en el modal de venta cuando el tenant está en el modo
+  // correspondiente ('farmacia'/'abarrotes'); el resto de los tenants
+  // nunca los ve, pero la columna existe para todos (mismo criterio que
+  // cualquier flag de este archivo).
+  if (!nombresColumnasProductosGiro.includes('requiere_receta')) {
+    await db.query('ALTER TABLE productos ADD COLUMN requiere_receta TINYINT(1) NOT NULL DEFAULT 0');
+  }
+  if (!nombresColumnasProductosGiro.includes('vendido_por_peso')) {
+    await db.query('ALTER TABLE productos ADD COLUMN vendido_por_peso TINYINT(1) NOT NULL DEFAULT 0');
+  }
+
+  // Catálogo de colaboradores (Arquitectura A, modo "salon" — punto en
+  // curso): alta libre desde el campo "Atendido por" del modal de venta,
+  // mismo criterio de catálogo chico que "Categorías" (Gastos/Inventario)
+  // — soft-delete vía `activo`, nunca DELETE físico.
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS colaboradores (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      nombre VARCHAR(150) NOT NULL,
+      especialidad VARCHAR(150) NULL,
+      activo TINYINT(1) NOT NULL DEFAULT 1,
+      creado_en DATETIME NOT NULL,
+      actualizado_en DATETIME NOT NULL,
+      KEY idx_colaboradores_activo (activo)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
 
   // Existencias — D6: granularidad producto×almacén, saldo DERIVADO del
   // libro de movimientos (nunca editable a mano). `eliminado_en` existe

@@ -173,6 +173,7 @@
     editarSlugSwitch: document.getElementById('control-editar-slug-switch'),
     editarSlugHint: document.getElementById('control-editar-slug-hint'),
   editarEmail: document.getElementById('control-editar-email'),
+  editarModoVenta: document.getElementById('control-editar-modo-venta'),
   editarNotas: document.getElementById('control-editar-notas'),
   editarMaxUsuarios: document.getElementById('control-editar-max-usuarios'),
   editarMarcaLookfeelSwitch: document.getElementById('control-editar-marca-lookfeel-switch'),
@@ -2166,6 +2167,7 @@
     els.editarNombre.value = tenant.nombre_empresa || '';
     els.editarEmail.value = tenant.contacto_email || '';
     els.editarNotas.value = tenant.notas || '';
+    els.editarModoVenta.value = tenant.modo_venta || 'producto';
     els.editarMaxUsuarios.value = tenant.max_usuarios != null ? String(tenant.max_usuarios) : '';
     usoUsuariosActualEdicion = null;
     if (els.editarImpactoBanner) els.editarImpactoBanner.hidden = true;
@@ -2761,6 +2763,7 @@
           slug: els.editarSlugSwitch.checked ? slug : undefined,
           contactoEmail: email || null,
           notas: els.editarNotas.value.trim() || null,
+          modoVenta: els.editarModoVenta.value,
           marca: marcaActual,
           maxUsuarios,
           marcaLookfeelHabilitado: els.editarMarcaLookfeelSwitch.checked,

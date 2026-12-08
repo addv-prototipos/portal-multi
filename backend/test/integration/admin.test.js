@@ -139,6 +139,7 @@ describe('Admin', () => {
         debeCambiarPassword: false,
         funciones: null,
         imagenMaxMb: 2,
+        modoVenta: 'producto',
       });
     });
 

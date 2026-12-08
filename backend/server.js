@@ -3956,6 +3956,12 @@ app.get('/api/admin/login', adminLoginLimiter, tenantAggregateAuthLimiter, requi
     // se expone aquí, no en una ruta aparte, por el mismo motivo que
     // `funciones` de abajo: esta ruta ya corre en cada carga de página.
     imagenMaxMb: await obtenerImagenMaxMbCacheado(),
+    // Arquitectura A ("Registrar venta" por giro de negocio, punto en
+    // curso): decide qué ensamble de campos arma el modal de venta en
+    // admin.js. 'producto' (el modal de siempre) si no hay contexto
+    // multi-tenant o el tenant nunca eligió un giro — mismo criterio que
+    // `funciones` de abajo, esta ruta ya corre en cada carga de página.
+    modoVenta: req.tenant ? req.tenant.modoVenta : 'producto',
     // Punto 349-350-351 (Fase 5, ver stitch/gobierno-funcionalidades/
     // NOTAS.md): el frontend de /admin necesita saber qué funciones trae
     // el plan del tenant para OCULTAR menú/tarjetas que de todas formas
@@ -4004,6 +4010,63 @@ app.get('/api/admin/login', adminLoginLimiter, tenantAggregateAuthLimiter, requi
       : null,
   });
 }));
+
+// Catálogo de colaboradores (Arquitectura A, modo "salon" — punto en
+// curso): alta libre desde el campo "Atendido por" del modal de venta,
+// mismo criterio que "Categorías" de Gastos (sin DELETE físico —
+// desactivar en vez de borrar, ver colaboradores.activo en ensureSchema).
+app.get(
+  '/api/admin/colaboradores',
+  adminApiLimiter,
+  requireAdminAuth,
+  requireAdminArea('administrador', 'ventas'),
+  asyncHandler(async (req, res) => {
+    const [filas] = await pool.query('SELECT id, nombre, especialidad, activo FROM colaboradores ORDER BY nombre ASC');
+    res.json({ colaboradores: filas.map((c) => ({ ...c, activo: Boolean(c.activo) })) });
+  })
+);
+
+app.post(
+  '/api/admin/colaboradores',
+  adminApiLimiter,
+  requireAdminAuth,
+  requireAdminArea('administrador', 'ventas'),
+  asyncHandler(async (req, res) => {
+    const nombre = sanitizeText(req.body && req.body.nombre, 150);
+    if (!nombre) return res.status(400).json({ error: 'El nombre del colaborador es obligatorio.' });
+    const especialidad = sanitizeText(req.body && req.body.especialidad, 150) || null;
+    const ahora = new Date();
+    ahora.setMilliseconds(0);
+    const [resultado] = await pool.query(
+      'INSERT INTO colaboradores (nombre, especialidad, activo, creado_en, actualizado_en) VALUES (?, ?, 1, ?, ?)',
+      [nombre, especialidad, ahora, ahora]
+    );
+    res.status(201).json({ ok: true, colaborador: { id: resultado.insertId, nombre, especialidad, activo: true } });
+  })
+);
+
+app.put(
+  '/api/admin/colaboradores/:id',
+  adminApiLimiter,
+  requireAdminAuth,
+  requireAdminArea('administrador', 'ventas'),
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: 'Identificador inválido.' });
+    const nombre = sanitizeText(req.body && req.body.nombre, 150);
+    if (!nombre) return res.status(400).json({ error: 'El nombre del colaborador es obligatorio.' });
+    const especialidad = sanitizeText(req.body && req.body.especialidad, 150) || null;
+    const activo = req.body && req.body.activo === false ? 0 : 1;
+    const ahora = new Date();
+    ahora.setMilliseconds(0);
+    const [resultado] = await pool.query(
+      'UPDATE colaboradores SET nombre = ?, especialidad = ?, activo = ?, actualizado_en = ? WHERE id = ?',
+      [nombre, especialidad, activo, ahora, id]
+    );
+    if (resultado.affectedRows === 0) return res.status(404).json({ error: 'Colaborador no encontrado.' });
+    res.json({ ok: true, colaborador: { id, nombre, especialidad, activo: Boolean(activo) } });
+  })
+);
 
 // Punto 362 (Inicio con datos reales, ver PROJECT_STATE.md): reemplaza el
 // resumen de tickets que vivía aquí antes del punto 360/361 — ahora un
@@ -5561,6 +5624,35 @@ async function llamarControlInterno(ruta, body) {
   const data = await res.json().catch(() => ({}));
   return { ok: res.ok, status: res.status, data };
 }
+
+// Arquitectura A ("Registrar venta" por giro de negocio, punto en curso):
+// mismos 7 valores que MODOS_VENTA_VALIDOS (control/utils/tenantIntake.js),
+// duplicado a propósito — backend/ y control/ son builds de Docker
+// separados, sin código compartido (mismo criterio que el resto del
+// proyecto). Disparado desde el asistente de ayuda de /admin ("¿Puedo
+// cambiar el tipo de vista de Registrar venta?").
+const MODOS_VENTA_VALIDOS_ADMIN = ['producto', 'servicio', 'farmacia', 'abarrotes', 'eventos', 'salon', 'bebidas'];
+app.put(
+  '/api/admin/mi-cuenta/modo-venta',
+  adminApiLimiter,
+  requireAdminAuth,
+  asyncHandler(async (req, res) => {
+    if (!req.tenant) return res.status(404).json({ error: 'No disponible.' });
+    if (req.adminPerfil !== 'administrador' && req.adminPerfil !== 'super') {
+      return res.status(403).json({ error: 'Tu perfil no tiene acceso a esta opción.' });
+    }
+    const modoVenta = (req.body || {}).modoVenta;
+    if (!MODOS_VENTA_VALIDOS_ADMIN.includes(modoVenta)) {
+      return res.status(400).json({ error: 'Giro de negocio inválido.' });
+    }
+    const resultado = await llamarControlInterno('/internal/modo-venta/actualizar', { slug: req.tenant.slug, modoVenta });
+    if (!resultado.ok) {
+      return res.status(502).json({ error: 'No se pudo actualizar el giro de negocio. Intenta de nuevo.' });
+    }
+    invalidarCacheTenant(req.tenant.slug);
+    res.json({ ok: true, modoVenta });
+  })
+);
 
 // Mismo criterio exacto que GET /api/admin/mi-cuenta (punto 418): solo la
 // cuenta raíz puede cancelar/pausar la suscripción real — es quien ve
@@ -8216,6 +8308,37 @@ app.get(
   })
 );
 
+// Descarga/muestra la foto de la cédula profesional capturada al vender
+// un medicamento con receta — Arquitectura A, modo "farmacia". Mismo
+// patrón que la imagen de ticket de arriba; solo administrador/fiscal
+// consultan ventas, así que se reusa el mismo gate.
+app.get(
+  '/api/admin/ordenes-compra/:id/cedula-foto',
+  requireAdminAuth,
+  requireAdminArea('administrador', 'fiscal'),
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      return res.status(400).json({ error: 'Identificador inválido.' });
+    }
+
+    const [filas] = await pool.query('SELECT cedula_profesional_foto_key, cedula_profesional_foto_mime FROM ordenes_compra WHERE id = ?', [id]);
+    const orden = filas[0];
+    if (!orden || !orden.cedula_profesional_foto_key) {
+      return res.status(404).json({ error: 'Esta venta no tiene foto de cédula profesional.' });
+    }
+
+    const prefijoCedula = storage.prefijoTenant(req);
+    if (!(await storage.existeArchivo(prefijoCedula, 'cedulas-profesionales', orden.cedula_profesional_foto_key))) {
+      return res.status(404).json({ error: 'La foto ya no existe en el servidor.' });
+    }
+
+    res.setHeader('Content-Type', orden.cedula_profesional_foto_mime || 'application/octet-stream');
+    res.setHeader('Content-Disposition', 'inline');
+    await storage.enviarArchivoARespuesta(prefijoCedula, 'cedulas-profesionales', orden.cedula_profesional_foto_key, res);
+  })
+);
+
 // Descarga la factura (el ZIP con PDF+XML) ya subida a un ticket — para
 // que el administrador pueda verificarla, o simplemente volver a
 // descargarla, sin depender de tenerla todavía en su propia computadora.
@@ -8449,6 +8572,58 @@ app.post(
       }
     }
 
+    // Arquitectura A, modo "farmacia" (punto en curso): si ALGÚN producto
+    // de esta venta tiene requiere_receta=1, exigir la cédula profesional
+    // del médico que prescribió — UNA vez por venta (no por línea), texto
+    // o foto, cualquiera de los dos basta. Solo aplica a modo_venta
+    // 'farmacia'; el resto de giros ignora estos 2 campos aunque lleguen
+    // en el body.
+    let cedulaProfesionalTexto = null;
+    let cedulaProfesionalFotoBuffer = null;
+    let cedulaProfesionalFotoMime = null;
+    if (req.tenant && req.tenant.modoVenta === 'farmacia') {
+      const algunoRequiereReceta =
+        lineasInventario.some((l) => l.producto && Number(l.producto.requiere_receta) === 1) ||
+        (productoSeleccionado && Number(productoSeleccionado.requiere_receta) === 1);
+      if (algunoRequiereReceta) {
+        const textoCandidato = typeof body.cedula_profesional_texto === 'string' ? body.cedula_profesional_texto.trim() : '';
+        const fotoBase64 = typeof body.cedula_profesional_foto_base64 === 'string' ? body.cedula_profesional_foto_base64 : '';
+        if (!textoCandidato && !fotoBase64) {
+          return res.status(400).json({
+            error: 'CEDULA_PROFESIONAL_REQUERIDA',
+            mensaje: 'Esta venta incluye un medicamento con receta — captura la cédula profesional (texto o foto) antes de registrar la venta.',
+          });
+        }
+        if (textoCandidato) {
+          if (textoCandidato.length > 50) {
+            return res.status(400).json({ error: 'La cédula profesional no puede exceder 50 caracteres.' });
+          }
+          cedulaProfesionalTexto = textoCandidato;
+        }
+        if (fotoBase64) {
+          let buffer;
+          try {
+            buffer = Buffer.from(fotoBase64, 'base64');
+          } catch (err) {
+            return res.status(400).json({ error: 'La foto de la cédula profesional no es un base64 válido.' });
+          }
+          if (buffer.length === 0) {
+            return res.status(400).json({ error: 'La foto de la cédula profesional está vacía.' });
+          }
+          const imagenMaxMbCedula = await obtenerImagenMaxMbCacheado();
+          if (buffer.length > imagenMaxMbCedula * 1024 * 1024) {
+            return res.status(413).json({ error: `La foto de la cédula profesional excede el tamaño máximo permitido de ${imagenMaxMbCedula} MB.` });
+          }
+          const mimeRealCedula = detectRealImageMimeType(buffer);
+          if (!mimeRealCedula) {
+            return res.status(400).json({ error: 'El archivo no es una imagen válida (JPG, PNG o WEBP).' });
+          }
+          cedulaProfesionalFotoBuffer = buffer;
+          cedulaProfesionalFotoMime = mimeRealCedula;
+        }
+      }
+    }
+
     // Punto 342: "Método de pago" — 'efectivo' si no se manda (compras
     // registradas antes de este punto o clientes que no la exigen),
     // validado contra la misma lista que usa Configuraciones (única
@@ -8549,6 +8724,23 @@ app.post(
     // etiqueta libre para identificar la venta en Ventas/CxC/búsqueda.
     const nombreClienteManual = sanitizeText(body.nombre_cliente_manual, 200) || null;
 
+    // Arquitectura A, modo "salon" (punto en curso): colaborador que
+    // atendió, opcional — sin FK (mismo criterio sin-REFERENCES que el
+    // resto de este esquema), pero sí se valida que exista de verdad en
+    // esta misma BD de tenant antes de guardarlo.
+    let colaboradorId = null;
+    if (body.colaborador_id !== undefined && body.colaborador_id !== null && body.colaborador_id !== '') {
+      const idCandidatoColaborador = Number(body.colaborador_id);
+      if (!Number.isInteger(idCandidatoColaborador)) {
+        return res.status(400).json({ error: 'Colaborador inválido.' });
+      }
+      const [colaboradorFilas] = await pool.query('SELECT id FROM colaboradores WHERE id = ? LIMIT 1', [idCandidatoColaborador]);
+      if (!colaboradorFilas[0]) {
+        return res.status(400).json({ error: 'El colaborador seleccionado ya no existe.' });
+      }
+      colaboradorId = idCandidatoColaborador;
+    }
+
     const configGlobal = await getConfiguracionGlobal();
     const ivaPorcentaje = configGlobal.iva_porcentaje;
     // Redondeo a 2 decimales (centavos), como cualquier monto en pesos.
@@ -8563,21 +8755,44 @@ app.post(
     // fallaba con COMPRA_NO_ENCONTRADA aunque los datos fueran correctos.
     const ahora = new Date();
     ahora.setMilliseconds(0);
-    const montoCobradoInicial = estadoPago === 'pagada' ? total : 0;
-    const fechaCobroInicial = estadoPago === 'pagada' ? ahora : null;
+
+    // Arquitectura A, modo "eventos" (punto en curso): anticipo opcional
+    // al registrar — reusa el MISMO mecanismo de "Registrar cobro" de
+    // Cuentas por cobrar (monto_cobrado parcial), nunca una columna
+    // nueva. Solo tiene efecto con estado_pago='pendiente' — con
+    // 'pagada' el anticipo no aplica (ya se cobró todo).
+    let anticipoInicial = 0;
+    if (estadoPago === 'pendiente' && body.anticipo !== undefined && body.anticipo !== null && body.anticipo !== '') {
+      const anticipoCandidato = Number(body.anticipo);
+      if (!Number.isFinite(anticipoCandidato) || anticipoCandidato <= 0 || anticipoCandidato >= total) {
+        return res.status(400).json({ error: 'El anticipo debe ser mayor a 0 y menor al total de la venta.' });
+      }
+      anticipoInicial = Math.round(anticipoCandidato * 100) / 100;
+    }
+
+    const montoCobradoInicial = estadoPago === 'pagada' ? total : anticipoInicial;
+    const fechaCobroInicial = estadoPago === 'pagada' || anticipoInicial > 0 ? ahora : null;
     // Punto 322: quién registró la venta — solo para reportes/
     // aclaraciones, nunca expuesto por GET /ordenes-compra (esa consulta
     // usa columnas explícitas, sin "creado_por" en la lista).
     const creadoPor = resolverCreadoPorVenta(req);
     const [resultado] = await pool.query(
       `INSERT INTO ordenes_compra
-        (numero_compra, fecha_compra, concepto, cantidad, iva_porcentaje, total, descuento_porcentaje, descuento_monto, email, estado_pago, fecha_vencimiento, monto_cobrado, fecha_cobro, notas_cobro, producto_id, producto_cantidad, metodo_pago, folio_conciliacion, nombre_cliente_manual, creado_por, creado_en, actualizado_en)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ['TEMP', ahora, concepto, cantidadNeta, ivaPorcentaje, total, descuentoPorcentaje, descuentoMonto, email, estadoPago, fechaVencimiento, montoCobradoInicial, fechaCobroInicial, notasCobro, productoId, productoCantidad, metodoPago, folioConciliacionFila ? folioConciliacionFila.folio : null, nombreClienteManual, creadoPor, ahora, ahora]
+        (numero_compra, fecha_compra, concepto, cantidad, iva_porcentaje, total, descuento_porcentaje, descuento_monto, email, estado_pago, fecha_vencimiento, monto_cobrado, fecha_cobro, notas_cobro, producto_id, producto_cantidad, metodo_pago, folio_conciliacion, nombre_cliente_manual, creado_por, creado_en, actualizado_en, colaborador_id, cedula_profesional_texto)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ['TEMP', ahora, concepto, cantidadNeta, ivaPorcentaje, total, descuentoPorcentaje, descuentoMonto, email, estadoPago, fechaVencimiento, montoCobradoInicial, fechaCobroInicial, notasCobro, productoId, productoCantidad, metodoPago, folioConciliacionFila ? folioConciliacionFila.folio : null, nombreClienteManual, creadoPor, ahora, ahora, colaboradorId, cedulaProfesionalTexto]
     );
 
     const numeroCompra = generarNumeroCompra(resultado.insertId);
     await pool.query('UPDATE ordenes_compra SET numero_compra = ? WHERE id = ?', [numeroCompra, resultado.insertId]);
+    // Cédula profesional (foto): la key necesita el id real de la venta,
+    // mismo patrón de 2 pasos que numero_compra arriba — se sube DESPUÉS
+    // del INSERT, nunca antes.
+    if (cedulaProfesionalFotoBuffer) {
+      const nombreArchivoCedula = String(resultado.insertId);
+      await storage.guardarArchivo(storage.prefijoTenant(req), 'cedulas-profesionales', nombreArchivoCedula, cedulaProfesionalFotoBuffer, cedulaProfesionalFotoMime);
+      await pool.query('UPDATE ordenes_compra SET cedula_profesional_foto_key = ?, cedula_profesional_foto_mime = ? WHERE id = ?', [nombreArchivoCedula, cedulaProfesionalFotoMime, resultado.insertId]);
+    }
     // Vincula el folio de conciliación (ya generado al hacer clic en
     // "Transferencia", ver POST /admin/folios-conciliacion) a esta venta —
     // solo AHORA se sabe el id real de la venta.
@@ -8903,6 +9118,7 @@ app.get(
         o.metodo_pago, o.folio_conciliacion, o.nombre_cliente_manual,
         o.producto_id, o.producto_cantidad, p.sku AS producto_sku, p.nombre AS producto_nombre,
         o.archivado_en, o.periodo_archivado,
+        o.cedula_profesional_texto, (o.cedula_profesional_foto_key IS NOT NULL) AS cedula_profesional_tiene_foto,
         (o.facturado_en IS NOT NULL) AS facturado,
         COALESCE(r.nombre, o.nombre_cliente_manual) AS cliente_nombre, r.rfc AS cliente_rfc
        ${joins}
@@ -11805,6 +12021,8 @@ function formatearProducto(p, existenciaDisponible, prefijoRuta) {
     estado: p.estado,
     proveedor_principal: p.proveedor_principal,
     fecha_expiracion: p.fecha_expiracion || null,
+    requiere_receta: Boolean(p.requiere_receta),
+    vendido_por_peso: Boolean(p.vendido_por_peso),
     notas: p.notas,
     // Datos migrados por el importador masivo (§34.4) que todavía no tienen
     // campo formal — nunca participa en lógica de negocio, solo consulta.
@@ -11981,6 +12199,14 @@ async function validarCuerpoProducto(req, res, idExcluir = null) {
     fechaExpiracion = null;
   }
 
+  // Arquitectura A ("Registrar venta" por giro de negocio, punto en
+  // curso): 2 flags simples, solo aplican a producto físico (nunca a
+  // servicio, mismo criterio que fecha_expiracion de arriba) — se usan
+  // únicamente cuando el tenant está en modo 'farmacia'/'abarrotes', pero
+  // viven en el catálogo para cualquier tenant.
+  const requiereReceta = tipo === 'producto' && (body.requiere_receta === true || body.requiere_receta === 'true');
+  const vendidoPorPeso = tipo === 'producto' && (body.vendido_por_peso === true || body.vendido_por_peso === 'true');
+
   return {
     nombre,
     sku,
@@ -11998,6 +12224,8 @@ async function validarCuerpoProducto(req, res, idExcluir = null) {
     proveedorPrincipal,
     fechaExpiracion,
     notas,
+    requiereReceta,
+    vendidoPorPeso,
   };
 }
 
@@ -12107,12 +12335,13 @@ app.post(
       `INSERT INTO productos
         (sku, codigo_barras, nombre, categoria_id, unidad_id, tipo, moneda, costo, precio,
          stock_minimo, stock_maximo, punto_reorden, estado, proveedor_principal, fecha_expiracion, notas,
-         creado_en, actualizado_en)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         creado_en, actualizado_en, requiere_receta, vendido_por_peso)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         datos.sku, datos.codigoBarras, datos.nombre, datos.categoriaId, datos.unidadId, datos.tipo, datos.moneda,
         datos.costo, datos.precio, datos.stockMinimo, datos.stockMaximo, datos.puntoReorden,
         datos.estado, datos.proveedorPrincipal, datos.fechaExpiracion, datos.notas, ahora, ahora,
+        datos.requiereReceta, datos.vendidoPorPeso,
       ]
     );
 
@@ -12141,7 +12370,8 @@ app.get(
     const prefijoRuta = req.tenant ? `/${req.tenant.slug}` : '';
     const [filas] = await pool.query(
       `SELECT p.id, p.sku, p.nombre, p.codigo_barras, p.precio, p.tipo, p.imagen_thumb_key, p.imagen_actualizada_en, e.disponible,
-              um.nombre AS unidad_nombre, um.abreviatura AS unidad_abreviatura, um.permite_decimales
+              um.nombre AS unidad_nombre, um.abreviatura AS unidad_abreviatura, um.permite_decimales,
+              p.requiere_receta, p.vendido_por_peso, p.fecha_expiracion
          FROM productos p
          LEFT JOIN existencias e ON e.producto_id = p.id AND e.almacen_id = ?
          JOIN unidades_medida um ON um.id = p.unidad_id
@@ -12165,6 +12395,12 @@ app.get(
         unidad_nombre: p.unidad_nombre,
         unidad_abreviatura: p.unidad_abreviatura,
         permite_decimales: Boolean(p.permite_decimales),
+        // Arquitectura A ("Registrar venta" por giro, punto en curso):
+        // solo se leen cuando el tenant está en modo 'farmacia'/'abarrotes'
+        // (ver admin.js) — siempre viajan, el costo de incluirlos es nulo.
+        requiere_receta: Boolean(p.requiere_receta),
+        vendido_por_peso: Boolean(p.vendido_por_peso),
+        fecha_expiracion: p.fecha_expiracion || null,
         imagen_thumb_url: p.imagen_thumb_key
           ? `${prefijoRuta}/api/admin/inventarios/productos/${p.id}/imagen?v=thumb&t=${new Date(p.imagen_actualizada_en).getTime()}`
           : null,
@@ -12218,12 +12454,14 @@ app.put(
     await pool.query(
       `UPDATE productos SET sku = ?, codigo_barras = ?, nombre = ?, categoria_id = ?, unidad_id = ?, tipo = ?, moneda = ?,
          costo = ?, precio = ?, stock_minimo = ?, stock_maximo = ?, punto_reorden = ?, estado = ?,
-         proveedor_principal = ?, fecha_expiracion = ?, notas = ?, actualizado_en = ?
+         proveedor_principal = ?, fecha_expiracion = ?, notas = ?, actualizado_en = ?,
+         requiere_receta = ?, vendido_por_peso = ?
        WHERE id = ?`,
       [
         datos.sku, datos.codigoBarras, datos.nombre, datos.categoriaId, datos.unidadId, datos.tipo, datos.moneda,
         datos.costo, datos.precio, datos.stockMinimo, datos.stockMaximo, datos.puntoReorden,
-        datos.estado, datos.proveedorPrincipal, datos.fechaExpiracion, datos.notas, ahora, id,
+        datos.estado, datos.proveedorPrincipal, datos.fechaExpiracion, datos.notas, ahora,
+        datos.requiereReceta, datos.vendidoPorPeso, id,
       ]
     );
 

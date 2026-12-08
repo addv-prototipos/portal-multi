@@ -257,6 +257,18 @@ const COLUMNAS_NUEVAS = [
   // ya no es reusable (status deja de ser 'open') y el siguiente clic
   // genera uno nuevo si hiciera falta.
   { nombre: 'stripe_checkout_session_id_pendiente', definicion: 'VARCHAR(255) NULL' },
+  // Punto en curso (Arquitectura A — "Registrar venta" por giro de
+  // negocio): elegido en el onboarding público (con ejemplos por giro) o
+  // editable después desde /control → Editar empresa → Datos básicos.
+  // DEFAULT 'producto' a propósito: es EXACTAMENTE el modal de venta que
+  // ya existe hoy, sin ningún cambio — un tenant que nunca contestó la
+  // pregunta (la pospuso, no la vio, o ya existía antes de esta columna)
+  // se queda con el comportamiento de siempre, cero regresión.
+  {
+    nombre: 'modo_venta',
+    definicion:
+      "ENUM('producto','servicio','farmacia','abarrotes','eventos','salon','bebidas') NOT NULL DEFAULT 'producto'",
+  },
 ];
 
 async function asegurarColumnasCicloVidaTenant(db) {
@@ -784,6 +796,13 @@ async function asegurarTablaOnboardingBorradores(db) {
     // quedaba NULL para toda cuenta creada aquí. Un solo campo, mismo
     // dato que ya usa "Mi Cuenta" (nunca nombre/apellidos separados).
     { nombre: 'admin_nombre', definicion: 'VARCHAR(200) NULL' },
+    // Arquitectura A ("Registrar venta" por giro de negocio, punto en
+    // curso): giro elegido en el wizard público (clarvo-Site) — NULL si
+    // el visitante lo pospuso o nunca llegó a ese paso. Se copia a
+    // `tenants.modo_venta` al convertir el borrador (ver
+    // onboardingConversion.js); sin valor aquí, ese default ya es
+    // 'producto' (el modal actual, cero cambio).
+    { nombre: 'giro_negocio', definicion: 'VARCHAR(20) NULL' },
   ];
   for (const { nombre, definicion } of COLUMNAS_BORRADOR_PAGO) {
     if (!nombresBorradores.includes(nombre)) {

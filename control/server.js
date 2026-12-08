@@ -25,7 +25,7 @@ const {
   ErrorTransicionTenant,
   ErrorCalculoDisco,
 } = require('./utils/tenantLifecycle');
-const { crearTenantIntake, ErrorIntakeTenant } = require('./utils/tenantIntake');
+const { crearTenantIntake, ErrorIntakeTenant, MODOS_VENTA_VALIDOS } = require('./utils/tenantIntake');
 const { actualizarMarcaTenant, subirLogoAlBackend, ErrorMarcaTenant } = require('./utils/tenantMarca');
 const { validarSlug } = require('./utils/tenant');
 const { getImagenMaxMb, setImagenMaxMb, getImportMaxFilas, setImportMaxFilas } = require('./utils/ajustesGlobales');
@@ -2200,6 +2200,21 @@ app.post('/internal/suscripcion/descuento-retencion', asyncHandler(async (req, r
   } catch (err) {
     manejarErrorCancelacion(err, res);
   }
+}));
+
+// Arquitectura A ("Registrar venta" por giro de negocio, punto en curso):
+// único sitio donde backend (desde el asistente de ayuda de /admin, "¿Puedo
+// cambiar el tipo de vista?") puede cambiar el giro de un tenant sin pasar
+// por /control a mano — mismo patrón backend→control del resto de este
+// archivo (secreto compartido, nunca credenciales de /control).
+app.post('/internal/modo-venta/actualizar', asyncHandler(async (req, res) => {
+  if (!secretoInternoValido(req)) return res.status(403).json({ error: 'No autorizado.' });
+  const { slug, modoVenta } = req.body || {};
+  if (!slug) return res.status(400).json({ error: 'slug es obligatorio.' });
+  if (!MODOS_VENTA_VALIDOS.includes(modoVenta)) return res.status(400).json({ error: 'Giro de negocio inválido.' });
+  const [resultado] = await obtenerPool().query('UPDATE tenants SET modo_venta = ? WHERE slug = ?', [modoVenta, slug]);
+  if (resultado.affectedRows === 0) return res.status(404).json({ error: 'Tenant no encontrado.' });
+  res.json({ ok: true, modoVenta });
 }));
 
 app.post('/internal/suscripcion/pausar', asyncHandler(async (req, res) => {

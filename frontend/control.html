@@ -2104,6 +2104,20 @@
             <p class="field-error" id="error-editar-slug" role="alert"></p>
           </div>
 
+          <div class="field">
+            <label for="control-editar-modo-venta">Giro de negocio (vista de "Registrar venta")</label>
+            <select id="control-editar-modo-venta">
+              <option value="producto">Producto (vista actual, sin cambios)</option>
+              <option value="servicio">Servicio base</option>
+              <option value="farmacia">Farmacia</option>
+              <option value="abarrotes">Abarrotes</option>
+              <option value="eventos">Organizador de eventos</option>
+              <option value="salon">Salón de belleza</option>
+              <option value="bebidas">Vendedor de bebidas</option>
+            </select>
+            <p class="field-hint">Decide qué campos ve el admin al registrar una venta. Normalmente se elige en el onboarding; aquí es el override manual.</p>
+          </div>
+
           <div class="field control-form-grid-full">
             <label for="control-editar-notas">Notas</label>
             <textarea id="control-editar-notas" rows="3" placeholder="Cualquier contexto para el operador…"></textarea>

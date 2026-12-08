@@ -28,6 +28,7 @@ const { obtenerPool } = require('../db');
 const { validarSlug } = require('./tenant');
 const { isValidEmail } = require('./validateFiscal');
 const { hashPasswordAdmin, validarPasswordAdmin } = require('./credencialesAdmin');
+const { MODOS_VENTA_VALIDOS } = require('./tenantIntake');
 
 class ErrorOnboarding extends Error {
   constructor(motivo, codigo) {
@@ -42,7 +43,7 @@ class ErrorOnboarding extends Error {
 // o renombra un plan ahí, actualizar aquí también.
 const PLANES_PUBLICOS = new Set(['solicita', 'controla', 'crece', 'domina']);
 
-const PASOS_VALIDOS = ['plan', 'pago', 'empresa', 'config', 'credenciales', 'completado'];
+const PASOS_VALIDOS = ['plan', 'pago', 'empresa', 'giro', 'config', 'credenciales', 'completado'];
 
 function generarToken() {
   return crypto.randomBytes(24).toString('hex');
@@ -62,6 +63,7 @@ function mapearFila(fila) {
     zonaHoraria: fila.zona_horaria,
     adminNombre: fila.admin_nombre,
     adminEmail: fila.admin_email,
+    giroNegocio: fila.giro_negocio,
     tieneContrasena: !!fila.admin_password_hash,
     pasoActual: fila.paso_actual,
     estado: fila.estado,
@@ -218,6 +220,18 @@ async function actualizarBorrador(token, cambios = {}, db = obtenerPool()) {
     if (errorPassword) throw new ErrorOnboarding(errorPassword, 'validacion');
     sets.push('admin_password_hash = ?');
     valores.push(hashPasswordAdmin(cambios.adminPassword));
+  }
+
+  // Arquitectura A, punto en curso: giro de negocio elegido en el wizard
+  // público — cadena vacía ("decidir después"/"no estoy seguro") se
+  // guarda como NULL, nunca como ''. Un valor desconocido NUNCA truena la
+  // validación del resto del wizard: el visitante ya invirtió varios
+  // pasos, un 400 aquí lo sacaría del flujo por algo menor — se ignora en
+  // silencio en vez de bloquear.
+  if (cambios.giroNegocio !== undefined) {
+    const giro = typeof cambios.giroNegocio === 'string' ? cambios.giroNegocio.trim() : '';
+    sets.push('giro_negocio = ?');
+    valores.push(giro && MODOS_VENTA_VALIDOS.includes(giro) ? giro : null);
   }
 
   if (cambios.pasoActual !== undefined) {

@@ -17,7 +17,7 @@
 
 const { obtenerPool } = require('../db');
 const { validarSlug, nombreDbTenant } = require('./tenant');
-const { normalizarDatosBase } = require('./tenantIntake');
+const { normalizarDatosBase, MODOS_VENTA_VALIDOS } = require('./tenantIntake');
 const { subirLogoAlBackend, borrarLogoDelBackend } = require('./tenantMarca');
 const { getImagenMaxMb, getDiscoTopeTenantMb } = require('./ajustesGlobales');
 const { notificarInvalidacionCache, aplicarLimiteUsuarios } = require('./notificarBackend');
@@ -322,6 +322,18 @@ async function actualizarDatosTenant(slug, datos = {}, { actor, db = obtenerPool
     throw new ErrorEdicionTenant(err.message, 'validacion');
   }
 
+  // Giro de negocio: solo cambia si el PUT lo manda explícitamente con un
+  // valor válido — cualquier edición que no lo mencione (email, notas,
+  // plan, etc.) conserva el giro que el tenant ya tenía, nunca lo resetea
+  // a 'producto' en silencio. normalizarDatosBase() SÍ defaultea a
+  // 'producto' sin importar el valor recibido, porque también la usa el
+  // alta manual (crearTenantIntake), donde no existe ninguna fila previa
+  // que preservar — aquí, con la fila ya cargada, se ignora ese default.
+  const modoVentaFinal =
+    typeof datos.modoVenta === 'string' && MODOS_VENTA_VALIDOS.includes(datos.modoVenta.trim())
+      ? datos.modoVenta.trim()
+      : tenant.modo_venta;
+
   // Slug nuevo (opcional): solo si viene un valor distinto al actual.
   let slugNuevo = null;
   if (typeof datos.slug === 'string' && datos.slug.trim() && datos.slug.trim().toLowerCase() !== tenant.slug) {
@@ -427,7 +439,7 @@ async function actualizarDatosTenant(slug, datos = {}, { actor, db = obtenerPool
        reportes_eliminados_habilitado = ?, reportes_estado_inventario_habilitado = ?,
        reportes_estado_tickets_habilitado = ?, promociones_habilitado = ?,
        crm_habilitado = ?, pedidos_habilitado = ?,
-       ticket_impresion_habilitado = ?
+       ticket_impresion_habilitado = ?, modo_venta = ?
      WHERE id = ?`,
     [
       slugNuevo || tenant.slug,
@@ -462,6 +474,7 @@ async function actualizarDatosTenant(slug, datos = {}, { actor, db = obtenerPool
       planFunciones.crmHabilitado,
       planFunciones.pedidosHabilitado,
       planFunciones.ticketImpresionHabilitado,
+      modoVentaFinal,
       tenant.id,
     ]
   );

@@ -732,6 +732,44 @@
     ordenProductoPrecio: document.getElementById('orden-producto-precio'),
     ordenProductoCantidad: document.getElementById('orden-producto-cantidad'),
     btnAgregarProductoOrden: document.getElementById('btn-agregar-producto-orden'),
+    // Arquitectura A, modo "servicio" (punto en curso)
+    ordenSeccionLabelProducto: document.getElementById('orden-seccion-label-producto'),
+    ordenServicioDuracionWrap: document.getElementById('orden-servicio-duracion-wrap'),
+    ordenServicioDuracionRapido: document.getElementById('orden-servicio-duracion-rapido'),
+    ordenServicioDuracion: document.getElementById('orden-servicio-duracion'),
+    ordenBebidaVarianteWrap: document.getElementById('orden-bebida-variante-wrap'),
+    ordenBebidaVariante: document.getElementById('orden-bebida-variante'),
+    ordenFarmaciaAviso: document.getElementById('orden-farmacia-aviso'),
+    ordenFarmaciaAvisoTexto: document.getElementById('orden-farmacia-aviso-texto'),
+    ordenCedulaBox: document.getElementById('orden-cedula-box'),
+    ordenCedulaTexto: document.getElementById('orden-cedula-texto'),
+    btnOrdenCedulaFoto: document.getElementById('btn-orden-cedula-foto'),
+    ordenCedulaFotoInput: document.getElementById('orden-cedula-foto-input'),
+    ordenCedulaFotoNombre: document.getElementById('orden-cedula-foto-nombre'),
+    ordenAbarrotesEfectivoWrap: document.getElementById('orden-abarrotes-efectivo-wrap'),
+    ordenAbarrotesRecibido: document.getElementById('orden-abarrotes-recibido'),
+    ordenAbarrotesCambio: document.getElementById('orden-abarrotes-cambio'),
+    ordenSalonAtendidoWrap: document.getElementById('orden-salon-atendido-wrap'),
+    ordenSalonColaborador: document.getElementById('orden-salon-colaborador'),
+    btnOrdenSalonNuevoColaborador: document.getElementById('btn-orden-salon-nuevo-colaborador'),
+    ordenSalonColaboradorForm: document.getElementById('orden-salon-colaborador-form'),
+    ordenSalonColaboradorNombre: document.getElementById('orden-salon-colaborador-nombre'),
+    ordenSalonColaboradorEspecialidad: document.getElementById('orden-salon-colaborador-especialidad'),
+    btnOrdenSalonColaboradorCancelar: document.getElementById('btn-orden-salon-colaborador-cancelar'),
+    btnOrdenSalonColaboradorGuardar: document.getElementById('btn-orden-salon-colaborador-guardar'),
+    btnOrdenSalonAgregarRetail: document.getElementById('btn-orden-salon-agregar-retail'),
+    ordenEventosPaqueteWrap: document.getElementById('orden-eventos-paquete-wrap'),
+    ordenEventosPaqueteRapido: document.getElementById('orden-eventos-paquete-rapido'),
+    ordenEventosDetalleWrap: document.getElementById('orden-eventos-detalle-wrap'),
+    ordenEventosFecha: document.getElementById('orden-eventos-fecha'),
+    ordenEventosInvitados: document.getElementById('orden-eventos-invitados'),
+    ordenEventosTipocobroWrap: document.getElementById('orden-eventos-tipocobro-wrap'),
+    btnOrdenEventosCobroCompleto: document.getElementById('btn-orden-eventos-cobro-completo'),
+    btnOrdenEventosCobroAnticipo: document.getElementById('btn-orden-eventos-cobro-anticipo'),
+    ordenEventosAnticipoWrap: document.getElementById('orden-eventos-anticipo-wrap'),
+    ordenEventosAnticipoMonto: document.getElementById('orden-eventos-anticipo-monto'),
+    ordenEventosSaldoRestante: document.getElementById('orden-eventos-saldo-restante'),
+    ordenEstadoPagoField: document.getElementById('orden-estado-pago-field'),
     ordenProductosListaWrap: document.getElementById('orden-productos-lista-wrap'),
     ordenProductosListaBody: document.getElementById('orden-productos-lista-body'),
     ordenProductosListaMovil: document.getElementById('orden-productos-lista-movil'),
@@ -1155,6 +1193,10 @@
     invModalPuntoReordenField: document.getElementById('inv-modal-punto-reorden-field'),
     invModalFechaExpiracion: document.getElementById('inv-modal-fecha-expiracion'),
     invModalFechaExpiracionField: document.getElementById('inv-modal-fecha-expiracion-field'),
+    invModalRequiereReceta: document.getElementById('inv-modal-requiere-receta'),
+    invModalRequiereRecetaField: document.getElementById('inv-modal-requiere-receta-field'),
+    invModalVendidoPorPeso: document.getElementById('inv-modal-vendido-por-peso'),
+    invModalVendidoPorPesoField: document.getElementById('inv-modal-vendido-por-peso-field'),
     invModalEstado: document.getElementById('inv-modal-estado'),
     invModalProveedor: document.getElementById('inv-modal-proveedor'),
     invModalNotas: document.getElementById('inv-modal-notas'),
@@ -2854,6 +2896,13 @@
   // "ausente nunca bloquea" que requiereFeature() en el backend.
   let tenantFuncionesPlan = null;
 
+  // Arquitectura A ("Registrar venta" por giro de negocio, punto en
+  // curso): decide qué ensamble de campos arma el modal de venta (ver
+  // aplicarModoVentaEnRegistrarVenta()). 'producto' = el modal de siempre,
+  // mismo default seguro que ya usa el backend si no hay contexto
+  // multi-tenant o el tenant nunca eligió un giro.
+  let tenantModoVenta = 'producto';
+
   // Punto 370: máximo de imagen (MB) configurable desde /control, llega
   // en GET /api/admin/login junto con "funciones". Default 2 si por lo
   // que sea no viajó (sesión vieja en cache, etc.) — mismo valor default
@@ -3303,9 +3352,11 @@
     }
   }
 
-  function showDashboard(username, perfil, funciones, imagenMaxMb) {
+  function showDashboard(username, perfil, funciones, imagenMaxMb, modoVenta) {
     usuarioSesionActual = username;
     perfilActual = perfil;
+    tenantModoVenta = modoVenta || 'producto';
+    aplicarVisibilidadInventarioEnVentas();
     // Primero de todo — ver nota de terminosGateAbierta más abajo: si hay
     // una versión pendiente, el tour/aviso fiscal/aviso de suscripción se
     // diferirán solos en cuanto intenten abrirse.
@@ -3497,7 +3548,7 @@
   // tanto el login normal como el flujo de cambio de contraseña
   // obligatorio (punto 321 addendum), que primero cambia la contraseña y
   // LUEGO entra con la nueva.
-  async function entrarAlPanel(usuario, perfil, funciones, imagenMaxMb) {
+  async function entrarAlPanel(usuario, perfil, funciones, imagenMaxMb, modoVenta) {
     // M-02: el token de sesión ya quedó guardado por el interceptor
     // global de fetch() (ver más arriba) en cuanto la respuesta del
     // login/cambio de contraseña llegó — no hay nada que guardar aquí.
@@ -3506,7 +3557,7 @@
     // restauración de vista (ver init()) es solo para refrescar una
     // sesión que ya estaba activa, no para un login recién hecho.
     guardarVistaActual('inicio');
-    showDashboard(usuario, perfil, funciones, imagenMaxMb);
+    showDashboard(usuario, perfil, funciones, imagenMaxMb, modoVenta);
     // Bug real (reportado por el usuario): este bloque asumía que
     // "administrador" nunca se queda en "Inicio" (aplicarRestriccionesPerfil
     // lo redirigiría) — falso: RESTRICCIONES_PERFIL.administrador SÍ
@@ -3585,7 +3636,7 @@
       // login aquí, ANTES de entrar al panel, con la contraseña ya
       // verificada disponible en memoria (no hace falta pedirla otra vez).
       if (data.debeCambiarPassword) {
-        loginPendiente = { usuario: data.usuario || usuario, contrasena, perfil: data.perfil, funciones: data.funciones, imagenMaxMb: data.imagenMaxMb };
+        loginPendiente = { usuario: data.usuario || usuario, contrasena, perfil: data.perfil, funciones: data.funciones, imagenMaxMb: data.imagenMaxMb, modoVenta: data.modoVenta };
         els.adminForzarPasswordError.textContent = '';
         els.adminForzarPasswordNueva.value = '';
         actualizarReglasVisuales('', 'admin-forzar-password-reglas');
@@ -3594,7 +3645,7 @@
         return;
       }
 
-      await entrarAlPanel(data.usuario || usuario, data.perfil, data.funciones, data.imagenMaxMb);
+      await entrarAlPanel(data.usuario || usuario, data.perfil, data.funciones, data.imagenMaxMb, data.modoVenta);
     } catch (err) {
       els.loginError.textContent = 'No se pudo conectar con el servidor.';
     } finally {
@@ -3650,11 +3701,11 @@
         els.adminForzarPasswordError.textContent = data.error || 'No se pudo actualizar la contraseña.';
         return;
       }
-      const { usuario, perfil, funciones, imagenMaxMb } = loginPendiente;
+      const { usuario, perfil, funciones, imagenMaxMb, modoVenta } = loginPendiente;
       loginPendiente = null;
       els.adminForzarPasswordPanel.hidden = true;
       els.adminLoginNormal.hidden = false;
-      await entrarAlPanel(usuario, perfil, funciones, imagenMaxMb);
+      await entrarAlPanel(usuario, perfil, funciones, imagenMaxMb, modoVenta);
     } catch (err) {
       els.adminForzarPasswordError.textContent = 'No se pudo conectar con el servidor.';
     } finally {
@@ -4173,6 +4224,7 @@
     // usa el botón "Actualizar" de Ventas).
     cargarCorreosRegistrados();
     limpiarFormularioOrden();
+    aplicarVisibilidadInventarioEnVentas();
     els.ordenFormExito.hidden = true;
     els.ordenFormBody.hidden = false;
     els.ordenRegistrarModalOverlay.hidden = false;
@@ -8815,6 +8867,17 @@
       respuesta:
         'Te deja ver el historial de compras y pedidos de cada cliente en un solo lugar, sin buscarlo ticket por ticket. Está en el sidebar como "Clientes".',
     },
+    // Arquitectura A ("Registrar venta" por giro de negocio, punto en
+    // curso): única entrada de FAQ con una acción propia en vez de solo
+    // texto — ver soporteMostrarFaqRespuesta/soporteMostrarSelectorGiro.
+    {
+      id: 'cambiar-giro',
+      pregunta: '¿Puedo cambiar el tipo de vista de Registrar venta?',
+      respuesta:
+        'Sí — el modal de "Registrar venta" se adapta según el giro de tu negocio (farmacia, abarrotes, eventos, salón de belleza, bebidas o servicios). Normalmente se elige una sola vez al contratar, pero lo puedes cambiar aquí mismo cuando quieras.',
+      accion: 'cambiar-giro',
+      accionTexto: 'Cambiar tipo de vista',
+    },
   ];
 
   let soporteEstado = null;
@@ -8901,8 +8964,72 @@
     soporteMostrarFaqRespuesta(faq);
   }
 
+  // Arquitectura A, punto en curso: catálogo de giros del selector del
+  // asistente — mismos 6 valores/etiquetas que el paso "giro" del
+  // onboarding público (clarvo-Site), 'producto' aparte al final como
+  // "volver a la vista clásica" (nunca se ofrece en el onboarding, solo
+  // tiene sentido como reversión aquí).
+  const SOPORTE_GIROS = [
+    { valor: 'servicio', etiqueta: 'Servicio base' },
+    { valor: 'farmacia', etiqueta: 'Farmacia' },
+    { valor: 'abarrotes', etiqueta: 'Abarrotes' },
+    { valor: 'eventos', etiqueta: 'Organizador de eventos' },
+    { valor: 'salon', etiqueta: 'Salón de belleza' },
+    { valor: 'bebidas', etiqueta: 'Vendedor de bebidas' },
+    { valor: 'producto', etiqueta: 'Vista clásica (Producto)' },
+  ];
+
+  function soporteMostrarSelectorGiro() {
+    soporteAgregarMensaje('bot', '<p>¿Cuál es el giro de tu negocio?</p>');
+    soporteMostrarControles(`
+      <div class="soporte-chips">
+        ${SOPORTE_GIROS.map((g) => `<button type="button" class="soporte-chip" data-giro="${g.valor}">${soporteEscape(g.etiqueta)}</button>`).join('')}
+      </div>
+    `);
+    els.soporteControls.querySelectorAll('[data-giro]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const giro = SOPORTE_GIROS.find((g) => g.valor === btn.dataset.giro);
+        soporteAgregarMensaje('usuario', giro.etiqueta);
+        soporteMostrarControles('');
+        const authHeader = getAuthHeader();
+        try {
+          const res = await fetch(`${API_BASE}/admin/mi-cuenta/modo-venta`, {
+            method: 'PUT',
+            headers: { Authorization: authHeader, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ modoVenta: giro.valor }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            soporteAgregarMensaje('bot', `<p>No se pudo actualizar: ${soporteEscape(data.error || 'intenta de nuevo.')}</p>`);
+            return;
+          }
+          tenantModoVenta = giro.valor;
+          aplicarVisibilidadInventarioEnVentas();
+          soporteAgregarMensaje(
+            'bot',
+            `<p>Listo — "Registrar venta" ya quedó en modo "${soporteEscape(giro.etiqueta)}". Ábrelo para verlo.</p>`
+          );
+        } catch (err) {
+          soporteAgregarMensaje('bot', '<p>No se pudo conectar con el servidor. Intenta de nuevo.</p>');
+        }
+      });
+    });
+  }
+
   function soporteMostrarFaqRespuesta(faq) {
     soporteAgregarMensaje('bot', `<p>${soporteEscape(faq.respuesta)}</p>`);
+    if (faq.accion === 'cambiar-giro') {
+      soporteMostrarControles(`
+        <div class="soporte-chips">
+          <button type="button" class="soporte-chip" id="soporte-accion-cambiar-giro">${soporteEscape(faq.accionTexto)}</button>
+        </div>
+      `);
+      document.getElementById('soporte-accion-cambiar-giro').addEventListener('click', () => {
+        soporteAgregarMensaje('usuario', faq.accionTexto);
+        soporteMostrarSelectorGiro();
+      });
+      return;
+    }
     soporteMostrarControles(`
       <p style="margin:0 0 2px;font-size:11.5px;color:var(--color-ink-soft);">¿Esto resolvió tu duda?</p>
       <div class="soporte-chips">
@@ -13110,6 +13237,11 @@
   // arman #orden-concepto y #orden-cantidad (ambos de solo lectura); solo viven en el
   // navegador, nada se guarda hasta presionar "Registrar venta".
   let productosOrdenActual = [];
+  // Arquitectura A, modo "farmacia": foto de la cédula profesional ya
+  // leída a base64 (o null si el cajero optó por el texto) — se arma al
+  // elegir el archivo, no al presionar "Registrar venta", para no
+  // bloquear el submit con un FileReader asíncrono de por medio.
+  let ordenCedulaFotoBase64 = null;
   // Toggle de la venta: false = elegir un correo ya registrado
   // (con constancia activa, como siempre); true = capturar el correo de
   // un cliente nuevo a mano — ver btnOrdenClienteRegistrado/Nuevo abajo.
@@ -13315,6 +13447,11 @@
     } else if (els.ordenFolioConciliacionWrap) {
       els.ordenFolioConciliacionWrap.hidden = true;
     }
+    // Arquitectura A, modo "abarrotes": la calculadora de cambio solo
+    // aplica a Efectivo.
+    if (els.ordenAbarrotesEfectivoWrap) {
+      els.ordenAbarrotesEfectivoWrap.hidden = !(tenantModoVenta === 'abarrotes' && modo === 'efectivo');
+    }
   }
 
   async function generarFolioConciliacionSiHaceFalta() {
@@ -13444,6 +13581,29 @@
     return pct;
   }
 
+  // Arquitectura A, modo "abarrotes" (punto en curso): calculadora de
+  // cambio para Efectivo — 100% en el navegador, nunca viaja al backend
+  // (mismo criterio que la duración del modo "servicio"). `total` es el
+  // mismo valor ya calculado por actualizarTotalPreviewOrden(), guardado
+  // ahí mismo para que el listener del input "Recibido" lo reutilice sin
+  // recalcular nada.
+  let ultimoTotalOrdenParaCambio = 0;
+  function actualizarCambioAbarrotes() {
+    if (!els.ordenAbarrotesCambio || !els.ordenAbarrotesRecibido) return;
+    const recibido = obtenerValorNumerico(els.ordenAbarrotesRecibido);
+    if (!Number.isFinite(recibido)) {
+      els.ordenAbarrotesCambio.textContent = '—';
+      els.ordenAbarrotesCambio.style.color = '';
+      return;
+    }
+    const cambio = Math.round((recibido - ultimoTotalOrdenParaCambio) * 100) / 100;
+    els.ordenAbarrotesCambio.textContent = `$${formatearMoneda(Math.max(cambio, 0))}`;
+    els.ordenAbarrotesCambio.style.color = cambio < 0 ? 'var(--color-error)' : '';
+  }
+  if (els.ordenAbarrotesRecibido) {
+    els.ordenAbarrotesRecibido.addEventListener('input', actualizarCambioAbarrotes);
+  }
+
   function actualizarTotalPreviewOrden() {
     const cantidad = obtenerValorNumerico(els.ordenCantidad);
     if (!Number.isFinite(cantidad) || cantidad <= 0) {
@@ -13451,6 +13611,9 @@
       if (els.ordenResumenSubtotal) els.ordenResumenSubtotal.textContent = '$0.00 MXN';
       if (els.ordenResumenIva) els.ordenResumenIva.textContent = '$0.00 MXN';
       if (els.ordenResumenFilaDescuento) els.ordenResumenFilaDescuento.hidden = true;
+      ultimoTotalOrdenParaCambio = 0;
+      actualizarCambioAbarrotes();
+      actualizarSaldoEventos();
       return;
     }
     const descuentoPct = obtenerDescuentoPorcentajeOrden();
@@ -13473,6 +13636,9 @@
     }
     if (els.ordenResumenIvaLabel) els.ordenResumenIvaLabel.textContent = `IVA trasladado (${ivaActualParaOrden}%)`;
     if (els.ordenResumenIva) els.ordenResumenIva.textContent = `$${formatearMoneda(ivaMonto)} MXN`;
+    ultimoTotalOrdenParaCambio = total;
+    actualizarCambioAbarrotes();
+    actualizarSaldoEventos();
   }
 
   async function cargarConfigGlobalParaOrden() {
@@ -13532,6 +13698,152 @@
         sincronizarBotonesDescuentoRapido();
         actualizarTotalPreviewOrden();
       });
+    });
+  }
+
+  // Arquitectura A, modo "servicio" (punto en curso): mismo patrón de chip
+  // group que el descuento rápido de arriba, pero guardando una ETIQUETA
+  // de texto (no un número) en el input oculto — se anexa al concepto al
+  // agregar la línea (ver btnAgregarProductoOrden), nunca viaja como
+  // columna propia.
+  if (els.ordenServicioDuracionRapido) {
+    els.ordenServicioDuracionRapido.querySelectorAll('.orden-descuento-rapido-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        els.ordenServicioDuracion.value = btn.dataset.duracion;
+        els.ordenServicioDuracionRapido
+          .querySelectorAll('.orden-descuento-rapido-btn')
+          .forEach((b) => b.classList.toggle('is-active', b === btn));
+      });
+    });
+  }
+
+  // Arquitectura A, modo "eventos" (punto en curso): paquete rápido —
+  // rellena "Servicio prestado" (texto libre, nunca lo bloquea).
+  if (els.ordenEventosPaqueteRapido) {
+    els.ordenEventosPaqueteRapido.querySelectorAll('.orden-descuento-rapido-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        els.ordenEventosPaqueteRapido
+          .querySelectorAll('.orden-descuento-rapido-btn')
+          .forEach((b) => b.classList.toggle('is-active', b === btn));
+        if (btn.dataset.paquete) els.ordenProductoConcepto.value = btn.dataset.paquete;
+      });
+    });
+  }
+
+  // Arquitectura A, modo "eventos": Tipo de cobro — maneja la MISMA
+  // variable de estado (ordenEstadoPago) que el "Estado de pago" genérico
+  // (oculto para este giro), solo con copy de anticipo.
+  function actualizarSaldoEventos() {
+    if (!els.ordenEventosSaldoRestante) return;
+    const anticipo = obtenerValorNumerico(els.ordenEventosAnticipoMonto);
+    if (!Number.isFinite(anticipo)) {
+      els.ordenEventosSaldoRestante.textContent = '—';
+      return;
+    }
+    const saldo = Math.round((ultimoTotalOrdenParaCambio - anticipo) * 100) / 100;
+    els.ordenEventosSaldoRestante.textContent = `$${formatearMoneda(Math.max(saldo, 0))} MXN`;
+  }
+  if (els.ordenEventosAnticipoMonto) {
+    els.ordenEventosAnticipoMonto.addEventListener('input', actualizarSaldoEventos);
+  }
+  if (els.btnOrdenEventosCobroCompleto) {
+    els.btnOrdenEventosCobroCompleto.addEventListener('click', () => {
+      els.btnOrdenEventosCobroCompleto.classList.add('is-active');
+      els.btnOrdenEventosCobroCompleto.setAttribute('aria-selected', 'true');
+      els.btnOrdenEventosCobroAnticipo.classList.remove('is-active');
+      els.btnOrdenEventosCobroAnticipo.setAttribute('aria-selected', 'false');
+      els.ordenEventosAnticipoWrap.hidden = true;
+      aplicarEstadoPago('pagada');
+    });
+  }
+  if (els.btnOrdenEventosCobroAnticipo) {
+    els.btnOrdenEventosCobroAnticipo.addEventListener('click', () => {
+      els.btnOrdenEventosCobroAnticipo.classList.add('is-active');
+      els.btnOrdenEventosCobroAnticipo.setAttribute('aria-selected', 'true');
+      els.btnOrdenEventosCobroCompleto.classList.remove('is-active');
+      els.btnOrdenEventosCobroCompleto.setAttribute('aria-selected', 'false');
+      els.ordenEventosAnticipoWrap.hidden = false;
+      aplicarEstadoPago('pendiente');
+      actualizarSaldoEventos();
+    });
+  }
+
+  // Arquitectura A, modo "salon" (punto en curso): catálogo de
+  // colaboradores — alta en caliente sin salir del modal.
+  let ordenColaboradoresCargados = false;
+  async function cargarColaboradoresOrden() {
+    if (ordenColaboradoresCargados || !els.ordenSalonColaborador) return;
+    const authHeader = getAuthHeader();
+    if (!authHeader) return;
+    try {
+      const res = await fetch(`${API_BASE}/admin/colaboradores`, { headers: { Authorization: authHeader } });
+      if (!res.ok) return;
+      const data = await res.json().catch(() => ({}));
+      const colaboradores = Array.isArray(data.colaboradores) ? data.colaboradores.filter((c) => c.activo) : [];
+      els.ordenSalonColaborador.innerHTML =
+        '<option value="">Selecciona un colaborador</option>' +
+        colaboradores.map((c) => `<option value="${c.id}">${escapeHtml(c.nombre)}</option>`).join('');
+      ordenColaboradoresCargados = true;
+    } catch (err) {
+      // Silencioso: el select se queda con "Selecciona un colaborador",
+      // el admin puede seguir registrando la venta sin elegir colaborador.
+    }
+  }
+
+  if (els.btnOrdenSalonNuevoColaborador) {
+    els.btnOrdenSalonNuevoColaborador.addEventListener('click', () => {
+      els.ordenSalonColaboradorForm.hidden = false;
+      els.btnOrdenSalonNuevoColaborador.hidden = true;
+      els.ordenSalonColaboradorNombre.value = '';
+      els.ordenSalonColaboradorEspecialidad.value = '';
+      document.getElementById('error-orden-salon-colaborador').textContent = '';
+      els.ordenSalonColaboradorNombre.focus();
+    });
+  }
+  if (els.btnOrdenSalonColaboradorCancelar) {
+    els.btnOrdenSalonColaboradorCancelar.addEventListener('click', () => {
+      els.ordenSalonColaboradorForm.hidden = true;
+      els.btnOrdenSalonNuevoColaborador.hidden = false;
+    });
+  }
+  if (els.btnOrdenSalonColaboradorGuardar) {
+    els.btnOrdenSalonColaboradorGuardar.addEventListener('click', async () => {
+      const nombre = els.ordenSalonColaboradorNombre.value.trim();
+      const errorEl = document.getElementById('error-orden-salon-colaborador');
+      if (!nombre) {
+        errorEl.textContent = 'Captura el nombre del colaborador.';
+        return;
+      }
+      const authHeader = getAuthHeader();
+      if (!authHeader) return;
+      try {
+        const res = await fetch(`${API_BASE}/admin/colaboradores`, {
+          method: 'POST',
+          headers: { Authorization: authHeader, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ nombre, especialidad: els.ordenSalonColaboradorEspecialidad.value.trim() || null }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          errorEl.textContent = data.error || 'No se pudo agregar el colaborador.';
+          return;
+        }
+        const opt = document.createElement('option');
+        opt.value = String(data.colaborador.id);
+        opt.textContent = data.colaborador.nombre;
+        els.ordenSalonColaborador.appendChild(opt);
+        els.ordenSalonColaborador.value = String(data.colaborador.id);
+        els.ordenSalonColaboradorForm.hidden = true;
+        els.btnOrdenSalonNuevoColaborador.hidden = false;
+        showToast('Colaborador agregado');
+      } catch (err) {
+        errorEl.textContent = 'No se pudo conectar con el servidor.';
+      }
+    });
+  }
+  if (els.btnOrdenSalonAgregarRetail) {
+    els.btnOrdenSalonAgregarRetail.addEventListener('click', () => {
+      ordenSalonRetailRevelado = true;
+      aplicarVisibilidadInventarioEnVentas();
     });
   }
 
@@ -13620,6 +13932,26 @@
       li.querySelector('.btn-quitar-producto-orden').addEventListener('click', quitar);
       els.ordenProductosListaMovil.appendChild(li);
     });
+
+    actualizarCajaCedulaProfesional();
+  }
+
+  // Arquitectura A, modo "farmacia": la caja de cédula profesional
+  // reacciona al carrito completo (no a una sola línea) — basta con que
+  // UN producto de la lista tenga requiere_receta=1 para exigirla, una
+  // sola vez por venta. Se recalcula en cada cambio del carrito
+  // (agregar/quitar línea), nunca solo al abrir el modal.
+  function algunaLineaRequiereReceta() {
+    return tenantModoVenta === 'farmacia' && productosOrdenActual.some((p) => p.requiere_receta);
+  }
+
+  function actualizarCajaCedulaProfesional() {
+    if (!els.ordenCedulaBox) return;
+    const requerida = algunaLineaRequiereReceta();
+    els.ordenCedulaBox.hidden = !requerida;
+    if (!requerida) {
+      setFieldError('orden-cedula', '');
+    }
   }
 
   els.btnAgregarProductoOrden.addEventListener('click', () => {
@@ -13647,7 +13979,29 @@
     }
     if (!valido) return;
 
-    const productoNuevo = { concepto, precio, cantidad };
+    // Arquitectura A, modos "servicio"/"salon": la duración elegida (si la
+    // hay) y, en salón, el colaborador que atendió, se anexan al concepto
+    // tal cual lo verá el cliente en el ticket/factura — no existen
+    // columnas propias para esto, viajan dentro del texto de siempre (el
+    // colaborador SÍ viaja además como `colaborador_id` real al registrar
+    // la venta, ver el fetch de /admin/ordenes-compra).
+    const modoConDuracion = tenantModoVenta === 'servicio' || tenantModoVenta === 'salon';
+    const duracionServicio = modoConDuracion && els.ordenServicioDuracion ? els.ordenServicioDuracion.value : '';
+    let conceptoFinal = duracionServicio ? `${concepto} (${duracionServicio})` : concepto;
+    if (tenantModoVenta === 'salon' && els.ordenSalonColaborador && els.ordenSalonColaborador.value) {
+      const nombreColaborador = els.ordenSalonColaborador.options[els.ordenSalonColaborador.selectedIndex].text;
+      conceptoFinal = `${conceptoFinal} — ${nombreColaborador}`;
+    }
+    // Arquitectura A, modo "eventos": fecha + invitados, igual que la
+    // duración — sin columna propia, anexados al concepto.
+    if (tenantModoVenta === 'eventos') {
+      const detalleEventos = [];
+      if (els.ordenEventosFecha && els.ordenEventosFecha.value) detalleEventos.push(els.ordenEventosFecha.value);
+      if (els.ordenEventosInvitados && els.ordenEventosInvitados.value) detalleEventos.push(`${els.ordenEventosInvitados.value} invitados`);
+      if (detalleEventos.length) conceptoFinal = `${conceptoFinal} (${detalleEventos.join(', ')})`;
+    }
+
+    const productoNuevo = { concepto: conceptoFinal, precio, cantidad };
     const textoConCandidato = [...productosOrdenActual, productoNuevo].map(textoProductoOrden).join('\n');
     if (textoConCandidato.length > 255) {
       document.getElementById('error-orden-producto-general').textContent =
@@ -13672,6 +14026,11 @@
 
   let ordenInventarioProductoSeleccionado = null; // {id, sku, nombre, precio, disponible, tipo} | null — selección EN CURSO, todavía sin agregar a la lista
   let ordenInventarioBusquedaTimeout = null;
+  // Arquitectura A, modo "salon": el buscador de inventario (producto de
+  // retail) se revela con un botón explícito, no con el interruptor
+  // global de Inventarios — reset en cada apertura del modal (ver
+  // limpiarFormularioOrden).
+  let ordenSalonRetailRevelado = false;
 
   // Segmento A ("Ventas con inventario activo v2"): con inventario activo
   // el bloque manual desaparece por completo (nunca coexisten) y el
@@ -13679,8 +14038,55 @@
   // ya admite varias líneas (P1 reabierta), cada una cae en la misma
   // tabla/lista que antes solo recibía líneas manuales.
   function aplicarVisibilidadInventarioEnVentas() {
-    if (els.ordenInventarioVincular) els.ordenInventarioVincular.hidden = !inventarioActivoGlobalmente;
-    if (els.ordenProductosCapturaManual) els.ordenProductosCapturaManual.hidden = inventarioActivoGlobalmente;
+    // Arquitectura A ("Registrar venta" por giro de negocio, punto en
+    // curso): un tenant en modo "servicio" nunca busca en el catálogo de
+    // inventario, sin importar si Inventarios está activo — fuerza la
+    // captura manual (relabeled abajo) por encima del interruptor de
+    // siempre. Cualquier otro giro (incluido el default 'producto') cae al
+    // comportamiento de SIEMPRE, sin ningún cambio.
+    const esServicio = tenantModoVenta === 'servicio';
+    const esSalon = tenantModoVenta === 'salon';
+    const esEventos = tenantModoVenta === 'eventos';
+    const capturaManualForzada = esServicio || esSalon || esEventos;
+    const duracionAplica = esServicio || esSalon;
+
+    // Modo "salon": el buscador de inventario (retail) solo se ve si el
+    // admin le dio clic a "+ Agregar producto de retail" (ordenSalonRetailRevelado)
+    // Y el tenant de verdad tiene Inventarios activo — nunca por el
+    // interruptor global solo, a diferencia del resto de los giros.
+    const mostrarInventarioVincular = esSalon
+      ? inventarioActivoGlobalmente && ordenSalonRetailRevelado
+      : !esServicio && inventarioActivoGlobalmente;
+    if (els.ordenInventarioVincular) els.ordenInventarioVincular.hidden = !mostrarInventarioVincular;
+    if (els.ordenProductosCapturaManual) els.ordenProductosCapturaManual.hidden = !capturaManualForzada && inventarioActivoGlobalmente;
+    if (els.btnOrdenSalonAgregarRetail) {
+      els.btnOrdenSalonAgregarRetail.hidden = !(esSalon && inventarioActivoGlobalmente && !ordenSalonRetailRevelado);
+    }
+
+    if (els.ordenSeccionLabelProducto) els.ordenSeccionLabelProducto.textContent = capturaManualForzada ? 'Servicio' : 'Producto';
+    if (els.ordenServicioDuracionWrap) els.ordenServicioDuracionWrap.hidden = !duracionAplica;
+    if (els.ordenSalonAtendidoWrap) els.ordenSalonAtendidoWrap.hidden = !esSalon;
+    if (els.ordenBebidaVarianteWrap) els.ordenBebidaVarianteWrap.hidden = tenantModoVenta !== 'bebidas';
+    if (els.ordenEventosPaqueteWrap) els.ordenEventosPaqueteWrap.hidden = !esEventos;
+    if (els.ordenEventosDetalleWrap) els.ordenEventosDetalleWrap.hidden = !esEventos;
+    if (els.ordenEventosTipocobroWrap) els.ordenEventosTipocobroWrap.hidden = !esEventos;
+    if (els.ordenEstadoPagoField) els.ordenEstadoPagoField.hidden = esEventos;
+    const labelConcepto = document.querySelector('label[for="orden-producto-concepto"]');
+    if (labelConcepto) {
+      labelConcepto.innerHTML = capturaManualForzada
+        ? 'Servicio prestado <span class="required">*</span>'
+        : 'Concepto del producto <span class="required">*</span>';
+    }
+    if (els.ordenProductoConcepto) {
+      els.ordenProductoConcepto.placeholder = capturaManualForzada
+        ? 'Ej. Asesoría fiscal, clase de yoga, revisión técnica…'
+        : 'Ej. Toner para impresora HP';
+    }
+    if (els.btnAgregarProductoOrden) {
+      els.btnAgregarProductoOrden.textContent = capturaManualForzada ? '+ Agregar servicio' : '+ Agregar producto';
+    }
+
+    if (esSalon) cargarColaboradoresOrden();
   }
 
   function formatearCantidadOrdenInv(valor) {
@@ -13791,6 +14197,27 @@
     document.getElementById('error-orden-inventario-general').textContent = '';
     if (els.btnAgregarProductoInventarioOrden) els.btnAgregarProductoInventarioOrden.hidden = false;
     actualizarHintDisponibleOrdenInv();
+
+    // Arquitectura A, modo "abarrotes" (punto en curso): sobre-escribe la
+    // etiqueta genérica de arriba solo cuando el producto está marcado
+    // como vendido por peso — fuerza decimales aunque la unidad del
+    // catálogo esté configurada como entera.
+    if (tenantModoVenta === 'abarrotes' && producto.vendido_por_peso && els.ordenInventarioUnidadesLabel) {
+      els.ordenInventarioUnidadesLabel.innerHTML = 'Peso (kg) <span class="required">*</span>';
+      els.ordenInventarioUnidades.step = '0.001';
+      els.ordenInventarioUnidades.min = '0.001';
+    }
+
+    // Arquitectura A, modo "farmacia" (punto en curso): la caducidad ya
+    // existe en Inventario (punto 213) — solo se vuelve visible aquí;
+    // "requiere receta" es el único dato realmente nuevo.
+    if (tenantModoVenta === 'farmacia' && els.ordenFarmaciaAviso) {
+      const avisos = [];
+      if (producto.requiere_receta) avisos.push('Requiere receta médica');
+      if (producto.fecha_expiracion) avisos.push(`Caduca ${producto.fecha_expiracion}`);
+      els.ordenFarmaciaAviso.hidden = avisos.length === 0;
+      if (els.ordenFarmaciaAvisoTexto) els.ordenFarmaciaAvisoTexto.textContent = avisos.join(' · ');
+    }
   }
 
   function quitarProductoInventarioOrden() {
@@ -13803,6 +14230,8 @@
     setFieldError('orden-inventario-unidades', '');
     document.getElementById('error-orden-inventario-general').textContent = '';
     renderSugerenciasInventarioOrden([]);
+    if (els.ordenBebidaVariante) els.ordenBebidaVariante.value = '';
+    if (els.ordenFarmaciaAviso) els.ordenFarmaciaAviso.hidden = true;
   }
 
   // Segmento A: agrega la selección en curso a productosOrdenActual —
@@ -13858,12 +14287,23 @@
     }
     setFieldError('orden-inventario-unidades', '');
 
+    // Arquitectura A, modo "bebidas": variante en texto libre, anexada al
+    // nombre del producto de esta línea — no existe columna/catálogo
+    // propio (decisión explícita del usuario).
+    const varianteBebida =
+      tenantModoVenta === 'bebidas' && els.ordenBebidaVariante ? els.ordenBebidaVariante.value.trim() : '';
+    const conceptoInventarioFinal = varianteBebida
+      ? `${ordenInventarioProductoSeleccionado.nombre} — ${varianteBebida}`
+      : ordenInventarioProductoSeleccionado.nombre;
+
     productosOrdenActual.push({
-      concepto: ordenInventarioProductoSeleccionado.nombre,
+      concepto: conceptoInventarioFinal,
       precio,
       cantidad: unidades,
       producto_id: ordenInventarioProductoSeleccionado.id,
+      requiere_receta: Boolean(ordenInventarioProductoSeleccionado.requiere_receta),
     });
+    if (els.ordenBebidaVariante) els.ordenBebidaVariante.value = '';
     recalcularOrdenDesdeProductos();
     quitarProductoInventarioOrden();
     els.ordenInventarioBuscar.focus();
@@ -13871,6 +14311,35 @@
 
   if (els.btnAgregarProductoInventarioOrden) {
     els.btnAgregarProductoInventarioOrden.addEventListener('click', agregarProductoInventarioOrden);
+  }
+
+  // Arquitectura A, modo "farmacia": "Tomar / subir foto de la cédula" es
+  // un <button> que solo abre el <input type="file"> real (oculto) — el
+  // propio input queda feo/no-estilizable entre navegadores, mismo
+  // patrón que cualquier selector de archivo "bonito" de este sitio.
+  if (els.btnOrdenCedulaFoto && els.ordenCedulaFotoInput) {
+    els.btnOrdenCedulaFoto.addEventListener('click', () => els.ordenCedulaFotoInput.click());
+    els.ordenCedulaFotoInput.addEventListener('change', () => {
+      const archivo = els.ordenCedulaFotoInput.files && els.ordenCedulaFotoInput.files[0];
+      if (!archivo) return;
+      const lector = new FileReader();
+      lector.onload = () => {
+        // "data:image/jpeg;base64,AAAA..." — el backend solo espera la
+        // parte después de la coma (mismo criterio que marca-logo).
+        const resultado = typeof lector.result === 'string' ? lector.result : '';
+        ordenCedulaFotoBase64 = resultado.includes(',') ? resultado.split(',')[1] : resultado;
+        if (els.ordenCedulaFotoNombre) {
+          els.ordenCedulaFotoNombre.textContent = archivo.name;
+          els.ordenCedulaFotoNombre.hidden = false;
+        }
+        setFieldError('orden-cedula', '');
+      };
+      lector.onerror = () => {
+        ordenCedulaFotoBase64 = null;
+        els.ordenErrorGeneral.textContent = 'No se pudo leer la foto de la cédula profesional. Intenta de nuevo.';
+      };
+      lector.readAsDataURL(archivo);
+    });
   }
 
   // punto 368: ruta de escaneo — un código de barras EXACTO agrega el
@@ -13912,6 +14381,7 @@
         precio: producto.precio,
         cantidad: 1,
         producto_id: producto.id,
+        requiere_receta: Boolean(producto.requiere_receta),
       });
       recalcularOrdenDesdeProductos(producto.id);
       showToast(`${producto.nombre}: agregado a la orden.`);
@@ -13996,6 +14466,11 @@
 
   function limpiarFormularioOrden() {
     productosOrdenActual = [];
+    ordenCedulaFotoBase64 = null;
+    if (els.ordenCedulaTexto) els.ordenCedulaTexto.value = '';
+    if (els.ordenCedulaFotoInput) els.ordenCedulaFotoInput.value = '';
+    if (els.ordenCedulaFotoNombre) els.ordenCedulaFotoNombre.hidden = true;
+    setFieldError('orden-cedula', '');
     els.ordenProductoConcepto.value = '';
     els.ordenProductoPrecio.value = '';
     els.ordenProductoCantidad.value = '';
@@ -14018,6 +14493,36 @@
     if (els.ordenNotasCobro) els.ordenNotasCobro.value = '';
     els.ordenDescuento.value = '';
     sincronizarBotonesDescuentoRapido();
+    if (els.ordenAbarrotesRecibido) {
+      els.ordenAbarrotesRecibido.value = '';
+      actualizarCambioAbarrotes();
+    }
+    if (els.ordenEventosFecha) els.ordenEventosFecha.value = '';
+    if (els.ordenEventosInvitados) els.ordenEventosInvitados.value = '';
+    if (els.ordenEventosAnticipoMonto) els.ordenEventosAnticipoMonto.value = '';
+    if (els.ordenEventosAnticipoWrap) els.ordenEventosAnticipoWrap.hidden = true;
+    actualizarSaldoEventos();
+    if (els.btnOrdenEventosCobroCompleto && els.btnOrdenEventosCobroAnticipo) {
+      els.btnOrdenEventosCobroCompleto.classList.add('is-active');
+      els.btnOrdenEventosCobroCompleto.setAttribute('aria-selected', 'true');
+      els.btnOrdenEventosCobroAnticipo.classList.remove('is-active');
+      els.btnOrdenEventosCobroAnticipo.setAttribute('aria-selected', 'false');
+    }
+    if (els.ordenEventosPaqueteRapido) {
+      els.ordenEventosPaqueteRapido.querySelectorAll('.orden-descuento-rapido-btn').forEach((b) => {
+        b.classList.toggle('is-active', b.dataset.paquete === 'Boda');
+      });
+    }
+    ordenSalonRetailRevelado = false;
+    if (els.ordenSalonColaborador) els.ordenSalonColaborador.value = '';
+    if (els.ordenSalonColaboradorForm) els.ordenSalonColaboradorForm.hidden = true;
+    if (els.btnOrdenSalonNuevoColaborador) els.btnOrdenSalonNuevoColaborador.hidden = false;
+    if (els.ordenServicioDuracion && els.ordenServicioDuracionRapido) {
+      els.ordenServicioDuracion.value = '1 hora';
+      els.ordenServicioDuracionRapido.querySelectorAll('.orden-descuento-rapido-btn').forEach((b) => {
+        b.classList.toggle('is-active', b.dataset.duracion === '1 hora');
+      });
+    }
     els.ordenErrorGeneral.textContent = '';
     setFieldError('orden-concepto', '');
     setFieldError('orden-cantidad', '');
@@ -14248,6 +14753,12 @@
       }
     }
     if (!validarPasoClienteOrden()) valido = false;
+
+    const cedulaProfesionalTexto = els.ordenCedulaTexto ? els.ordenCedulaTexto.value.trim() : '';
+    if (algunaLineaRequiereReceta() && !cedulaProfesionalTexto && !ordenCedulaFotoBase64) {
+      setFieldError('orden-cedula', 'Captura la cédula profesional (texto o foto) antes de registrar la venta.');
+      valido = false;
+    }
     if (!valido) return;
 
     // Segmento A: líneas de inventario ya validadas y comprometidas al
@@ -14287,6 +14798,14 @@
         metodo_pago: ordenMetodoPago,
         folio_conciliacion: ordenMetodoPago === 'transferencia' ? ordenFolioConciliacion : undefined,
         nombre_cliente_manual: nombreClienteManual || null,
+        colaborador_id:
+          tenantModoVenta === 'salon' && els.ordenSalonColaborador && els.ordenSalonColaborador.value
+            ? Number(els.ordenSalonColaborador.value)
+            : undefined,
+        anticipo:
+          tenantModoVenta === 'eventos' && ordenEstadoPago === 'pendiente' && els.ordenEventosAnticipoMonto
+            ? obtenerValorNumerico(els.ordenEventosAnticipoMonto) || undefined
+            : undefined,
       });
       borrarOrdenBorradorGuardado();
       mostrarExitoRegistrarOrden('Guardado — se enviará al recuperar conexión');
@@ -14317,6 +14836,16 @@
             lineasInventarioEnLista.length > 0
               ? lineasInventarioEnLista.map((p) => ({ producto_id: p.producto_id, cantidad: p.cantidad }))
               : undefined,
+          colaborador_id:
+            tenantModoVenta === 'salon' && els.ordenSalonColaborador && els.ordenSalonColaborador.value
+              ? Number(els.ordenSalonColaborador.value)
+              : undefined,
+          anticipo:
+            tenantModoVenta === 'eventos' && ordenEstadoPago === 'pendiente' && els.ordenEventosAnticipoMonto
+              ? obtenerValorNumerico(els.ordenEventosAnticipoMonto) || undefined
+              : undefined,
+          cedula_profesional_texto: cedulaProfesionalTexto || undefined,
+          cedula_profesional_foto_base64: ordenCedulaFotoBase64 || undefined,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -23629,6 +24158,8 @@
     colapsarCampoInv(els.invModalStockMaximoField, esServicio, animar);
     colapsarCampoInv(els.invModalPuntoReordenField, esServicio, animar);
     colapsarCampoInv(els.invModalFechaExpiracionField, esServicio, animar);
+    colapsarCampoInv(els.invModalRequiereRecetaField, esServicio, animar);
+    colapsarCampoInv(els.invModalVendidoPorPesoField, esServicio, animar);
     els.invModalUnidadHintServicio.hidden = !esServicio;
     if (els.invModalUnidadLabelTexto) {
       els.invModalUnidadLabelTexto.textContent = esServicio ? '¿Cómo se cobra este servicio?' : 'Unidad de medida';
@@ -23683,6 +24214,8 @@
     els.invModalStockMaximo.value = producto && producto.stock_maximo !== null ? String(producto.stock_maximo) : '';
     els.invModalPuntoReorden.value = producto && producto.punto_reorden !== null ? String(producto.punto_reorden) : '';
     els.invModalFechaExpiracion.value = producto && producto.fecha_expiracion ? producto.fecha_expiracion : '';
+    els.invModalRequiereReceta.checked = Boolean(producto && producto.requiere_receta);
+    els.invModalVendidoPorPeso.checked = Boolean(producto && producto.vendido_por_peso);
     els.invModalEstado.value = producto ? producto.estado : 'activo';
     els.invModalProveedor.value = producto ? producto.proveedor_principal || '' : '';
     els.invModalNotas.value = producto ? producto.notas || '' : '';
@@ -23942,6 +24475,8 @@
       stock_maximo: els.invModalStockMaximo.value.trim() || null,
       punto_reorden: els.invModalPuntoReorden.value.trim() || null,
       fecha_expiracion: els.invModalFechaExpiracion.value || null,
+      requiere_receta: els.invModalRequiereReceta.checked,
+      vendido_por_peso: els.invModalVendidoPorPeso.checked,
       estado: els.invModalEstado.value,
       proveedor_principal: els.invModalProveedor.value.trim() || null,
       notas: els.invModalNotas.value.trim() || null,
@@ -26873,7 +27408,7 @@
           if (res.ok) {
             return res.json().then((data) => {
               if (els.shellEsqueleto) els.shellEsqueleto.hidden = true;
-              showDashboard(data.usuario, data.perfil, data.funciones, data.imagenMaxMb);
+              showDashboard(data.usuario, data.perfil, data.funciones, data.imagenMaxMb, data.modoVenta);
               // Punto en curso: precarga de "Constancias" en cada refresh —
               // sin Facturación activa esa vista ni siquiera es alcanzable
               // (botón oculto), así que pedirla igual solo generaba un 404

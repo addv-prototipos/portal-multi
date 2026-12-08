@@ -1488,7 +1488,7 @@
                  ningún cambio. -->
             <div class="orden-wizard-grid" id="orden-wizard-grid">
             <div class="orden-wizard-paso is-active" data-paso="1">
-              <p class="orden-seccion-label">Producto</p>
+              <p class="orden-seccion-label" id="orden-seccion-label-producto">Producto</p>
               <!-- Captura manual (texto libre): visible solo si el tenant
                    NO tiene Inventarios activo — con inventario activo se
                    oculta por completo (ver aplicarVisibilidadInventarioEnVentas()
@@ -1510,6 +1510,78 @@
                     <input type="number" id="orden-producto-cantidad" min="1" step="1" placeholder="1" autocomplete="off" />
                     <p class="field-error" id="error-orden-producto-cantidad" role="alert"></p>
                   </div>
+                </div>
+                <!-- Arquitectura A, modo "servicio" (punto en curso): solo
+                     visible cuando el tenant eligió el giro "Servicio base"
+                     — oculta siempre para el resto (incluido el default
+                     'producto', cero cambio). El valor elegido se anexa al
+                     concepto al agregar la línea (ver btnAgregarProductoOrden
+                     en admin.js); no existe columna propia en el backend,
+                     viaja como texto dentro del concepto de siempre. -->
+                <!-- Arquitectura A, modo "salon" (punto en curso): catálogo
+                     de colaboradores — alta en caliente sin salir del
+                     modal (POST /api/admin/colaboradores), nunca una
+                     vista aparte. Edición/baja de un colaborador YA
+                     existente queda fuera de este primer segmento. -->
+                <div class="field" id="orden-salon-atendido-wrap" hidden>
+                  <label for="orden-salon-colaborador">Atendido por</label>
+                  <select id="orden-salon-colaborador">
+                    <option value="">Selecciona un colaborador</option>
+                  </select>
+                  <button type="button" class="btn btn-secondary btn-block" id="btn-orden-salon-nuevo-colaborador" style="margin-top:8px;">+ Nuevo colaborador</button>
+                  <div id="orden-salon-colaborador-form" hidden>
+                    <div class="field">
+                      <label for="orden-salon-colaborador-nombre">Nombre</label>
+                      <input type="text" id="orden-salon-colaborador-nombre" maxlength="150" autocomplete="off" />
+                    </div>
+                    <div class="field">
+                      <label for="orden-salon-colaborador-especialidad">Especialidad (opcional)</label>
+                      <input type="text" id="orden-salon-colaborador-especialidad" maxlength="150" placeholder="Ej. Color y mechas" autocomplete="off" />
+                    </div>
+                    <p class="field-error" id="error-orden-salon-colaborador" role="alert"></p>
+                    <div class="form-actions" style="display:flex;gap:8px;">
+                      <button type="button" class="btn" id="btn-orden-salon-colaborador-cancelar">Cancelar</button>
+                      <button type="button" class="btn btn-primary" id="btn-orden-salon-colaborador-guardar">Agregar</button>
+                    </div>
+                  </div>
+                </div>
+                <!-- Arquitectura A, modo "salon": reusa el buscador de
+                     inventario de siempre para el producto de retail —
+                     solo se muestra si el admin decide agregarlo, y solo
+                     si el tenant tiene Inventarios activo. -->
+                <button type="button" class="btn btn-secondary btn-block" id="btn-orden-salon-agregar-retail" hidden>+ Agregar producto de retail (opcional)</button>
+                <!-- Arquitectura A, modo "eventos" (punto en curso): sin
+                     columnas propias — paquete/fecha/invitados se anexan
+                     al concepto, igual que la duración del modo servicio. -->
+                <div class="field" id="orden-eventos-paquete-wrap" hidden>
+                  <label>Paquete o servicio</label>
+                  <div class="orden-descuento-rapido" id="orden-eventos-paquete-rapido" role="group" aria-label="Paquete o servicio">
+                    <button type="button" class="orden-descuento-rapido-btn is-active" data-paquete="Boda">Boda</button>
+                    <button type="button" class="orden-descuento-rapido-btn" data-paquete="XV años">XV años</button>
+                    <button type="button" class="orden-descuento-rapido-btn" data-paquete="Corporativo">Corporativo</button>
+                    <button type="button" class="orden-descuento-rapido-btn" data-paquete="">Personalizado</button>
+                  </div>
+                  <p class="field-hint">Rellena "Servicio prestado" de abajo — lo puedes editar.</p>
+                </div>
+                <div class="orden-productos-captura-fila" id="orden-eventos-detalle-wrap" hidden>
+                  <div class="field">
+                    <label for="orden-eventos-fecha">Fecha del evento (opcional)</label>
+                    <input type="date" id="orden-eventos-fecha" />
+                  </div>
+                  <div class="field">
+                    <label for="orden-eventos-invitados">Invitados estimados (opcional)</label>
+                    <input type="number" id="orden-eventos-invitados" min="1" step="1" placeholder="Ej. 150" />
+                  </div>
+                </div>
+                <div class="field" id="orden-servicio-duracion-wrap" hidden>
+                  <label>Duración (opcional)</label>
+                  <div class="orden-descuento-rapido" id="orden-servicio-duracion-rapido" role="group" aria-label="Duración del servicio">
+                    <button type="button" class="orden-descuento-rapido-btn" data-duracion="">Ninguna</button>
+                    <button type="button" class="orden-descuento-rapido-btn" data-duracion="30 min">30 min</button>
+                    <button type="button" class="orden-descuento-rapido-btn is-active" data-duracion="1 hora">1 hora</button>
+                    <button type="button" class="orden-descuento-rapido-btn" data-duracion="2 horas">2 horas</button>
+                  </div>
+                  <input type="hidden" id="orden-servicio-duracion" value="1 hora" />
                 </div>
                 <p class="field-error" id="error-orden-producto-general" role="alert"></p>
                 <button type="button" class="btn btn-secondary btn-block" id="btn-agregar-producto-orden">+ Agregar producto</button>
@@ -1541,6 +1613,23 @@
                     <span id="orden-inventario-seleccionado-detalle"></span>
                   </div>
                   <button type="button" class="btn-icon" id="btn-orden-inventario-quitar" aria-label="Quitar selección"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+                </div>
+                <!-- Arquitectura A, modo "farmacia" (punto en curso): la
+                     caducidad YA existe por producto en Inventario (punto
+                     213) — aquí solo se vuelve visible al momento de
+                     vender; "requiere receta" sí es un flag nuevo. -->
+                <div class="orden-info-banner" id="orden-farmacia-aviso" hidden style="margin:0 0 14px;">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M12 9v4M12 17h.01M10.3 3.9 2.7 17a2 2 0 0 0 1.7 3h15.2a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/></svg>
+                  <span id="orden-farmacia-aviso-texto"></span>
+                </div>
+                <!-- Arquitectura A, modo "bebidas" (punto en curso): texto
+                     libre, sin catálogo de variantes propio (decisión
+                     explícita del usuario) — se anexa al nombre del
+                     producto en esta línea al agregarla. -->
+                <div class="field" id="orden-bebida-variante-wrap" hidden>
+                  <label for="orden-bebida-variante">Variante (opcional)</label>
+                  <input type="text" id="orden-bebida-variante" maxlength="60" placeholder="Ej. 600 ml, sabor limón" autocomplete="off" />
+                  <p class="field-hint">Se agrega al nombre del producto en esta línea.</p>
                 </div>
                 <div class="orden-productos-captura-fila" id="orden-inventario-unidades-field" hidden>
                   <div class="field">
@@ -1711,7 +1800,45 @@
                 <p class="field-error" id="error-orden-folio-conciliacion" role="alert"></p>
               </div>
 
-              <div class="field">
+              <!-- Arquitectura A, modo "abarrotes" (punto en curso): solo
+                   calcula el cambio en el navegador, no viaja al backend —
+                   mismo criterio que la duración del modo "servicio". -->
+              <div class="orden-productos-captura-fila" id="orden-abarrotes-efectivo-wrap" hidden>
+                <div class="field">
+                  <label for="orden-abarrotes-recibido">Recibido</label>
+                  <input type="text" inputmode="decimal" id="orden-abarrotes-recibido" placeholder="0.00" autocomplete="off" />
+                </div>
+                <div class="field">
+                  <label>Cambio</label>
+                  <p class="orden-campo-automatico" id="orden-abarrotes-cambio">—</p>
+                </div>
+              </div>
+
+              <!-- Arquitectura A, modo "eventos": sustituye al "Estado de
+                   pago" genérico de abajo (lo oculta vía JS) — maneja la
+                   MISMA variable de estado, solo con copy orientado a
+                   anticipos. El anticipo reusa el mecanismo YA EXISTENTE
+                   de Cuentas por cobrar (monto_cobrado parcial), nunca una
+                   columna nueva. -->
+              <div class="field" id="orden-eventos-tipocobro-wrap" hidden>
+                <label>Tipo de cobro</label>
+                <div class="view-toggle" role="tablist" aria-label="Tipo de cobro">
+                  <button type="button" class="view-toggle-btn is-active" id="btn-orden-eventos-cobro-completo" role="tab" aria-selected="true">Pago completo</button>
+                  <button type="button" class="view-toggle-btn" id="btn-orden-eventos-cobro-anticipo" role="tab" aria-selected="false">Anticipo</button>
+                </div>
+              </div>
+              <div class="orden-productos-captura-fila" id="orden-eventos-anticipo-wrap" hidden>
+                <div class="field">
+                  <label for="orden-eventos-anticipo-monto">Monto del anticipo</label>
+                  <input type="text" inputmode="decimal" id="orden-eventos-anticipo-monto" placeholder="0.00" autocomplete="off" />
+                </div>
+                <div class="field">
+                  <label>Saldo restante</label>
+                  <p class="orden-campo-automatico" id="orden-eventos-saldo-restante">—</p>
+                </div>
+              </div>
+
+              <div class="field" id="orden-estado-pago-field">
                 <label>Estado de pago</label>
                 <div class="view-toggle" role="tablist" aria-label="Estado de pago">
                   <button type="button" class="view-toggle-btn is-active" id="btn-orden-pago-pagada" role="tab" aria-selected="true">Pagada</button>
@@ -1804,6 +1931,27 @@
               <p class="field-hint" id="orden-entrega-imprimir-hint" hidden>Se guarda sin correo. El ticket se abre para imprimir en cuanto termines de registrar la venta — también puedes asignarle un correo después desde "Reenviar correo".</p>
               <p class="field-hint" id="orden-entrega-sinticket-hint" hidden>Se guarda sin correo y sin imprimir nada — solo verás la confirmación de "Guardado con éxito". Puedes asignarle un correo después desde "Reenviar correo".</p>
             </div>
+            </div>
+
+            <div class="cedula-box" id="orden-cedula-box" hidden>
+              <div class="cedula-box-title">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 9v4M12 17h.01M10.3 3.9 2.7 17a2 2 0 0 0 1.7 3h15.2a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
+                <span>Esta venta incluye un medicamento con receta — captura la cédula profesional antes de registrar</span>
+              </div>
+              <div class="field">
+                <label for="orden-cedula-texto">Cédula profesional (número)</label>
+                <input type="text" id="orden-cedula-texto" maxlength="50" autocomplete="off" placeholder="Ej. 12345678" />
+              </div>
+              <div class="cedula-box-opts">
+                <span class="cedula-box-or">— o —</span>
+                <button type="button" class="btn btn-secondary" id="btn-orden-cedula-foto">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2Z"/><circle cx="12" cy="13" r="4"/></svg>
+                  Tomar / subir foto de la cédula
+                </button>
+                <input type="file" id="orden-cedula-foto-input" accept="image/*" capture="environment" hidden />
+                <span id="orden-cedula-foto-nombre" class="cedula-box-foto-nombre" hidden></span>
+              </div>
+              <p class="field-error" id="error-orden-cedula" role="alert"></p>
             </div>
 
             <p class="field-error" id="orden-error-general" role="alert"></p>
@@ -6667,6 +6815,19 @@
             <label for="inv-modal-fecha-expiracion">Fecha de expiración <span class="field-mark optional">(opcional)</span></label>
             <input type="date" id="inv-modal-fecha-expiracion" />
             <p class="field-hint">Déjalo vacío si el producto no caduca. Cuenta en el indicador "Por vencer" del tablero.</p>
+          </div>
+          <!-- Arquitectura A ("Registrar venta" por giro, punto en curso):
+               solo tienen efecto visible en el modal de venta cuando el
+               tenant está en modo 'farmacia'/'abarrotes' — para el resto
+               de los tenants son 2 casillas sin ningún efecto, visibles
+               igual (no vale la pena ocultarlas por giro, son opcionales). -->
+          <div class="field inv-campo-colapsable" id="inv-modal-requiere-receta-field">
+            <label class="checkbox-row"><input type="checkbox" id="inv-modal-requiere-receta" /><span>Requiere receta médica</span></label>
+            <p class="field-hint">Muestra un aviso al vender este producto (giro "Farmacia").</p>
+          </div>
+          <div class="field inv-campo-colapsable" id="inv-modal-vendido-por-peso-field">
+            <label class="checkbox-row"><input type="checkbox" id="inv-modal-vendido-por-peso" /><span>Se vende por peso</span></label>
+            <p class="field-hint">Cambia "Cantidad" por "Peso (kg)" al vender (giro "Abarrotes").</p>
           </div>
           <div class="field">
             <label for="inv-modal-estado">Estado<button type="button" class="campo-ayuda" data-campo="estado" aria-label="Ver ayuda de Estado"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Ayuda</button></label>

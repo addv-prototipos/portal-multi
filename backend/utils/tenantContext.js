@@ -66,7 +66,7 @@ async function resolverTenantPorSlug(slug) {
   }
 
   const [filas] = await obtenerPoolControl().query(
-    `SELECT id, slug, nombre_empresa, estado, db_host, db_name, db_user, marca, marca_logo_url, tema_json, grupo_sucursal_id, contacto_email, marca_lookfeel_habilitado, max_usuarios, facturacion_habilitada, facturacion_pausada, portal_clientes_habilitado, portal_clientes_pausado, sucursales_habilitado, disco_cuota_mb, disco_bytes_usados_cache, disco_cache_actualizado_en, ventas_habilitado, gastos_habilitado, inventarios_habilitado, auditoria_habilitado, cxc_habilitado, pedidos_habilitado, resumen_financiero_habilitado, reportes_por_reporte_habilitado, reportes_cortes_habilitado, reportes_eliminados_habilitado, reportes_estado_inventario_habilitado, reportes_estado_tickets_habilitado, promociones_habilitado, crm_habilitado, ticket_impresion_habilitado, suscripcion_estatus, suscripcion_expira_en
+    `SELECT id, slug, nombre_empresa, estado, db_host, db_name, db_user, marca, marca_logo_url, tema_json, grupo_sucursal_id, contacto_email, marca_lookfeel_habilitado, max_usuarios, facturacion_habilitada, facturacion_pausada, portal_clientes_habilitado, portal_clientes_pausado, sucursales_habilitado, disco_cuota_mb, disco_bytes_usados_cache, disco_cache_actualizado_en, ventas_habilitado, gastos_habilitado, inventarios_habilitado, auditoria_habilitado, cxc_habilitado, pedidos_habilitado, resumen_financiero_habilitado, reportes_por_reporte_habilitado, reportes_cortes_habilitado, reportes_eliminados_habilitado, reportes_estado_inventario_habilitado, reportes_estado_tickets_habilitado, promociones_habilitado, crm_habilitado, ticket_impresion_habilitado, suscripcion_estatus, suscripcion_expira_en, modo_venta
      FROM tenants WHERE slug = ? AND estado = 'activo' LIMIT 1`,
     [slug]
   );
@@ -268,6 +268,11 @@ async function resolverTenantMiddleware(req, res, next) {
       // dispara el aviso).
       suscripcionEstatus: tenant.suscripcion_estatus || null,
       suscripcionExpiraEn: tenant.suscripcion_expira_en ? String(tenant.suscripcion_expira_en).slice(0, 10) : null,
+      // Arquitectura A ("Registrar venta" por giro, punto en curso): elige
+      // qué ensamble de campos arma el modal de venta en frontend/admin.js.
+      // DEFAULT en BD es 'producto' — el modal de siempre, sin ningún
+      // cambio, para cualquier tenant que nunca haya contestado el giro.
+      modoVenta: tenant.modo_venta || 'producto',
     };
 
     // El pool del tenant se expone en `req.poolTenant` para que las rutas

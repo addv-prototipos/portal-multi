@@ -45,6 +45,11 @@ function derivarInfraTenant() {
   };
 }
 
+// Mismos 7 valores que el ENUM de `tenants.modo_venta`
+// (control/scripts/ensureSchema.js) — repetido aquí a propósito en vez de
+// importar el esquema (este archivo no depende de ensureSchema.js).
+const MODOS_VENTA_VALIDOS = ['producto', 'servicio', 'farmacia', 'abarrotes', 'eventos', 'salon', 'bebidas'];
+
 function normalizarDatosBase(datos = {}) {
   const normalizado = {};
 
@@ -92,6 +97,14 @@ function normalizarDatosBase(datos = {}) {
   const marcaLoGoUrl = typeof datos.marcaLoGoUrl === 'string' ? datos.marcaLoGoUrl.trim() : '';
   normalizado.marcaLoGoUrl = marcaLoGoUrl && marcaLoGoUrl.startsWith('/api/marca-logo/') ? marcaLoGoUrl : null;
 
+  // Giro de negocio (Arquitectura A, "Registrar venta" por giro): elegido
+  // en el onboarding público o editado después desde /control. Un valor
+  // ausente/desconocido NUNCA truena la validación — cae a 'producto' (el
+  // modal actual), igual que "no estoy seguro/decidir después" en el
+  // wizard.
+  const modoVenta = typeof datos.modoVenta === 'string' ? datos.modoVenta.trim() : '';
+  normalizado.modoVenta = MODOS_VENTA_VALIDOS.includes(modoVenta) ? modoVenta : 'producto';
+
   return normalizado;
 }
 
@@ -123,8 +136,8 @@ async function crearTenantIntake(datos = {}, { actor, db = obtenerPool() } = {})
     const [insertResult] = await db.query(
       `INSERT INTO tenants
         (slug, nombre_empresa, estado, db_host, db_name, db_user, storage_prefix,
-         contacto_email, notas, creado_en, marca, marca_logo_url)
-       VALUES (?, ?, 'provisioning', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         contacto_email, notas, creado_en, marca, marca_logo_url, modo_venta)
+       VALUES (?, ?, 'provisioning', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         base.slug,
         base.nombreEmpresa,
@@ -137,6 +150,7 @@ async function crearTenantIntake(datos = {}, { actor, db = obtenerPool() } = {})
         new Date(),
         base.marca,
         base.marcaLoGoUrl,
+        base.modoVenta,
       ]
     );
     tenantId = insertResult.insertId;
@@ -178,7 +192,8 @@ async function crearTenantIntake(datos = {}, { actor, db = obtenerPool() } = {})
     baja_en: null,
     marca: base.marca,
     marca_logo_url: base.marcaLoGoUrl,
+    modo_venta: base.modoVenta,
   };
 }
 
-module.exports = { ErrorIntakeTenant, crearTenantIntake, normalizarDatosBase };
+module.exports = { ErrorIntakeTenant, crearTenantIntake, normalizarDatosBase, MODOS_VENTA_VALIDOS };

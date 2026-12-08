@@ -33502,3 +33502,102 @@ verificado por el VALOR exacto de la llave en el bundle
 Limpieza de huérfanos corrida (`clarvo-limpieza.service`). Sin tocar
 `ensureSchema()` en este punto — no aplica el paso de resincronizar
 tenants del punto 526.
+
+## Punto 533 — Cédula profesional al vender medicamento con receta, modo "farmacia" (7 dic 2026, CERRADO, solo local)
+
+Arquitectura A, continuación de los puntos 526-531 (giros de "Registrar
+venta"). Pedido explícito del usuario: cuando un producto marcado
+`requiere_receta=1` (ya existente desde el punto 526, campo real del
+producto) entra al carrito de una venta en `modo_venta='farmacia'`,
+exigir la cédula profesional de quien prescribió — texto O foto,
+cualquiera de los dos basta, UNA vez por venta (no por línea). Decisión
+confirmada con el usuario: reusar el booleano ya existente, sin flag
+nuevo de "antibiótico"; el dato vive en `ordenes_compra`, nunca en
+`orden_productos`; aplica solo al giro farmacia.
+
+1. `backend/db.js`: 3 columnas nuevas en `ordenes_compra`
+   (`cedula_profesional_texto` VARCHAR(50), `cedula_profesional_foto_key`
+   VARCHAR(255), `cedula_profesional_foto_mime` VARCHAR(50)), las 3
+   `NULL`, idempotentes vía el mismo array `nombresColumnasOrdenesCompra`
+   que ya usa `colaborador_id`.
+2. `backend/server.js`, `POST /api/admin/ordenes-compra`: nuevo bloque de
+   validación justo después de resolver `lineasInventario`/
+   `productoSeleccionado` — si `req.tenant.modoVenta === 'farmacia'` y
+   algún producto de la venta tiene `requiere_receta=1` (cubre AMBOS
+   caminos: el array `productos_inventario` y el legacy `producto_id`
+   suelto), exige `cedula_profesional_texto` (string, máx 50) O
+   `cedula_profesional_foto_base64` (mismo patrón de validación que
+   `/internal/marca-logo/:slug`: decodificar → no vacío → tamaño vs
+   `obtenerImagenMaxMbCacheado()` → `detectRealImageMimeType()` real,
+   nunca el MIME que mande el cliente) — sin ninguno de los dos, 400
+   `CEDULA_PROFESIONAL_REQUERIDA`. El texto se guarda en el mismo
+   `INSERT` (columna al FINAL de la lista, per convención posicional); la
+   foto se sube DESPUÉS del `INSERT` (mismo patrón de 2 pasos que
+   `numero_compra`: la key del objeto en Garage necesita el id real de la
+   venta) vía `storage.guardarArchivo(storage.prefijoTenant(req),
+   'cedulas-profesionales', String(insertId), buffer, mimeReal)`, seguido
+   de un `UPDATE` con la key + mime reales.
+3. Nueva ruta `GET /api/admin/ordenes-compra/:id/cedula-foto`
+   (administrador/fiscal, mismo gate que la imagen de ticket) — sirve el
+   archivo con `storage.enviarArchivoARespuesta()`.
+4. `GET /api/admin/ordenes-compra` (listado): el `SELECT` ganó
+   `o.cedula_profesional_texto` y `(o.cedula_profesional_foto_key IS NOT
+   NULL) AS cedula_profesional_tiene_foto`, para que el frontend pueda
+   mostrar un indicador por fila en el futuro (no se construyó esa UI en
+   este punto, fuera de alcance — solo se expuso el dato).
+5. Frontend (`admin.html`/`admin.css`/`admin.js`): caja `.cedula-box`
+   (mismo lenguaje visual que `.field-error.aviso-cuota` del punto 424 —
+   `--color-warn`, nunca `--color-error`, es un bloqueo de negocio/
+   cumplimiento, no un typo de campo), oculta por defecto, debajo del
+   resumen de pago. Reacciona al CARRITO completo
+   (`algunaLineaRequiereReceta()`, recalculada en cada
+   `recalcularOrdenDesdeProductos()` — agregar o quitar una línea la
+   prende/apaga), no a una sola línea seleccionada. Input de texto +
+   botón "Tomar / subir foto de la cédula" (abre un `<input type="file"
+   accept="image/*" capture="environment" hidden>`, mismo patrón "botón
+   bonito + input real oculto" que cualquier selector de archivo del
+   sitio) con `FileReader.readAsDataURL()` para armar el base64 antes del
+   submit (nunca al submit mismo, para no bloquear con un lector
+   asíncrono de por medio). Bloquea "Registrar venta" client-side con
+   `setFieldError('orden-cedula', ...)` si no hay ni texto ni foto —
+   mismo candado que el servidor, nunca confiado solo al 400 del backend.
+   Reset completo en `limpiarFormularioOrden()`.
+6. Propuesta visual (antes/después) publicada como Artifact
+   (`cedula-profesional-propuesta.html`, cero emojis — primera versión sí
+   los tenía, corregido antes de publicar) y aprobada explícitamente por
+   el usuario antes de implementar.
+
+**Probado**: `node --check` en los 4 archivos tocados; suite completa de
+`backend` (`test/unit` + `test/integration`, 1433/1433 verde —
+`docsEnabled.test.js` tronó una vez por el timeout de cold-start ya
+documentado en este archivo, pasó limpio al re-correr solo). Rebuild +
+`--force-recreate` de `backend`/`frontend` locales.
+`/internal/activar-tenant/:slug` reinvocado contra el tenant real de
+prueba `prueba-giro-farmacia-119026` (ya aprovisionado desde el punto
+531) para empujarle las 3 columnas nuevas — confirmado con `DESCRIBE`
+real en `clrv-mysql-companies`.
+
+**Prueba funcional real (API + clics reales en Chrome DevTools MCP),
+CERRADA**: contra el backend real (`localhost:8088`), tenant
+`prueba-giro-farmacia-119026`, producto real "Paracetamol 500mg caja
+c/20" (`requiere_receta=1` desde el punto 531). (1) Venta sin cédula →
+400 `CEDULA_PROFESIONAL_REQUERIDA` real. (2) Venta con texto → 201,
+persistido (`cedula_profesional_texto` correcto en el listado). (3)
+Venta con foto (PNG real de 1x1, firma binaria válida) → 201,
+`GET .../cedula-foto` responde 200 con el `Content-Type` correcto y los
+bytes reales. (4) Foto con base64 decodificable pero sin firma de imagen
+real → 400 "no es una imagen válida" (el candado de firma binaria sí
+rechaza). (5) Venta sin ningún producto con receta → nunca pide cédula,
+sin tocar el flujo de otros giros. (6) En navegador real: login con
+T&C/asistente de facturación de por medio (overlays ya documentados),
+buscar y agregar el Paracetamol al carrito → caja de cédula aparece sola
+con el aviso exacto del mockup aprobado; clic en "Registrar venta" sin
+llenar nada → bloqueo client-side real con el mismo mensaje; llenar
+texto y reintentar → venta real registrada (`OC-000005`), modal se
+limpia, `cedula_profesional_texto="98765432"` confirmado vía API desde
+la misma sesión del navegador. Los 5 tenants de otros giros no se
+tocaron — el gate está 100% scopeado a `modoVenta==='farmacia'` y nunca
+se activó en ninguno de ellos.
+
+Sin desplegar a producción — pendiente de autorización explícita del
+usuario, igual que el resto de Arquitectura A.

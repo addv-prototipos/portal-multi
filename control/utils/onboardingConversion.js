@@ -94,6 +94,10 @@ async function convertirBorrador(
           slug: borrador.slug,
           contactoEmail: borrador.contacto_email,
           notas: `Alta self-service desde clarvo.mx (borrador ${token}).`,
+          // Arquitectura A (punto en curso): giro elegido en el wizard —
+          // null/desconocido cae al default 'producto' dentro de
+          // normalizarDatosBase(), el modal de siempre.
+          modoVenta: borrador.giro_negocio,
         },
         { actor, db }
       );
