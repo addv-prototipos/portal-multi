@@ -33505,8 +33505,12 @@ tenants del punto 526.
 
 ## Punto 533 — Cédula profesional al vender medicamento con receta, modo "farmacia" (7 dic 2026, CERRADO, solo local)
 
-Arquitectura A, continuación de los puntos 526-531 (giros de "Registrar
-venta"). Pedido explícito del usuario: cuando un producto marcado
+Arquitectura A, continuación del punto 534 (base de "modo de venta por
+giro" — documentado después de este punto porque se escribió primero la
+parte de farmacia y la base se registró al sincronizar documentación,
+10 dic 2026; la referencia original aquí decía "puntos 526-531", que son
+temas no relacionados — Pedidos/CRM y "Generar link de pago" — corregido
+en esta misma pasada). Pedido explícito del usuario: cuando un producto marcado
 `requiere_receta=1` (ya existente desde el punto 526, campo real del
 producto) entra al carrito de una venta en `modo_venta='farmacia'`,
 exigir la cédula profesional de quien prescribió — texto O foto,
@@ -33601,3 +33605,152 @@ se activó en ninguno de ellos.
 
 Sin desplegar a producción — pendiente de autorización explícita del
 usuario, igual que el resto de Arquitectura A.
+
+## Punto 534 — Arquitectura A: modo de venta por giro (base, 8 dic 2026, CERRADO, solo local, documentado al sincronizar el 10 dic 2026)
+
+Commit `959fdef` (8 dic 2026) metió dos cosas de un jalón: esta base
+(giro de negocio) y el candado de cédula profesional de farmacia que ya
+quedó documentado como punto 533 — pero la base nunca tuvo su propia
+entrada, solo se mencionaba de pasada. Esta entrada cierra ese hueco,
+reconstruida contra el código real (`git show --stat 959fdef`, 18
+archivos, ~1256 líneas) al sincronizar `market.md`/`US.md`/`cmem.md`/
+`pendientes.html` el 10 dic 2026.
+
+**Qué hace**: cada tenant gana una columna `modo_venta` (ENUM 7 valores:
+`producto`, `servicio`, `farmacia`, `abarrotes`, `eventos`, `salon`,
+`bebidas` — default `'producto'`, la vista clásica que ya existía) que
+adapta el modal "Registrar venta" del panel admin a su giro real, sin
+tocar nada más del sistema (Inventarios, Reportes, CxC, etc. funcionan
+igual sin importar el giro).
+
+1. **Esquema**: `control_tenants.tenants.modo_venta`
+   (`control/scripts/ensureSchema.js`), expuesto en el `SELECT` de
+   `tenantContext.js` (mismo patrón de 4 sitios ya documentado para
+   cualquier flag/columna de tenant nuevo) como `req.tenant.modoVenta`.
+2. **3 formas de fijar/cambiar el giro**, todas terminan en el mismo
+   `UPDATE tenants SET modo_venta = ?`:
+   - Onboarding público (`clarvo-Site`, paso "giro de negocio" del
+     wizard) — `control/utils/tenantIntake.js` normaliza y valida contra
+     `MODOS_VENTA_VALIDOS` (cae a `'producto'` si no es uno de los 7).
+   - `/control` → "Editar empresa" → pestaña Suscripción
+     (`frontend/control.js`, select `editarModoVenta`) →
+     `control/utils/tenantEdicion.js`.
+   - **Asistente de soporte** dentro de `/admin` (ícono de audífonos,
+     ya abierto a todos los perfiles desde el punto 532) — chips de
+     selección (`SOPORTE_GIROS`, `frontend/admin.js`) →
+     `PUT /api/admin/mi-cuenta/modo-venta` (nuevo) → mismo `UPDATE` vía
+     `/internal/modo-venta/actualizar` (control). Decisión de diseño:
+     el operador del negocio puede cambiar su propio giro sin pedirle a
+     nadie — ni ticket de soporte real ni pasar por `/control`.
+3. **Adaptación real del modal de venta** (`frontend/admin.js`,
+   `tenantModoVenta` global fijada en `showDashboard()`/
+   `entrarAlPanel()`):
+   - `servicio`/`salon`: campo de duración: + colaborador asignado solo
+     en `salon` (`colaborador_id`, viaja en el `INSERT` de la venta).
+   - `farmacia`: aviso "Requiere receta médica" por producto marcado
+     `requiere_receta=1` — base para el candado de cédula profesional
+     del punto 533.
+   - `abarrotes`: productos vendidos por peso muestran unidades
+     distinto; wrap de efectivo específico para el modo.
+   - `eventos`: cobro de anticipo opcional (`anticipo`, viaja en el
+     `INSERT`, saldo pendiente calculado client-side).
+   - `bebidas`: campo de variante del producto.
+   - `producto`: vista clásica sin ningún campo extra — el default de
+     siempre, nunca se ofrece como opción en el onboarding público
+     (solo como reversión desde el asistente de soporte).
+4. Catálogo de etiquetas (`SOPORTE_GIROS`/paso del onboarding) usa los
+   mismos 6 valores + copy en español — `producto` aparte al final como
+   "Vista clásica (Producto)".
+
+**No es un flag de gobierno de Control** (no aplica el patrón de
+`requiereFeature()`/toggle de plan de `CLAUDE.md`) — es una preferencia
+de UX/flujo de venta, disponible para cualquier tenant sin importar su
+plan, igual que elegir el tipo de papel del ticket.
+
+Probado: suite completa de `backend`/`control` sin regresiones al cierre
+del punto 533 (1433/1433). Sin desplegar a producción — pendiente de
+autorización explícita del usuario, igual que el punto 533.
+
+## Punto 535 — Incidente real: VPS caído ~34h (14-15 dic 2026) + monitoreo de uptime externo (17 dic 2026, CERRADO)
+
+**Disparador**: correo real de Stripe avisando 9 timeouts al intentar
+entregar webhooks en modo prueba a `https://clarvo.mx/api/control/webhooks/stripe`
+desde el 14 dic 2026, 15:09 UTC. El correo en sí solo describe el
+síntoma del lado de Stripe — la investigación encontró la causa real,
+mucho más grande que un webhook caído.
+
+**Causa raíz real (no era el webhook ni el código)**: el VPS completo
+(`clarvo-prod-01`, Vultr) estuvo **caído por completo ~34 horas**, del
+14 dic 2026 13:42 UTC al 15 dic 2026 23:38 UTC — no solo el contenedor
+`control`, todo el servidor (nginx del host, los 7 servicios de Swarm,
+SSH). Evidencia reunida por SSH directo al servidor:
+- `journalctl -b -1` corta en seco a las 13:42:18 del 14 dic, sin
+  ninguna secuencia de apagado (`systemd-shutdown`, "Reached target
+  Shutdown") — corte abrupto, no un `reboot`/`shutdown` normal desde
+  dentro del sistema.
+- El boot siguiente (`journalctl --list-boots`) arranca el 15 dic
+  23:38:13 UTC con **kernel distinto** (`5.15.0-198-generic` →
+  `5.15.0-208-generic`) — patrón típico de mantenimiento/reinicio
+  forzado del hypervisor del proveedor (Vultr), no algo disparado por
+  nuestro código ni por un deploy (último commit real antes del
+  incidente: punto 532, nada tocado en production entre el 10 y el 14
+  de diciembre).
+- `/var/log/nginx/access.log` (nginx del HOST, la puerta de entrada
+  real) no tiene **ninguna** entrada entre el 14 dic 13:42 y el 15 dic
+  23:40 — ni siquiera tráfico de bots/scanners, que pegan
+  constantemente — confirma que el servidor no respondía absolutamente
+  nada, no solo que fallara el contenedor de `control`.
+- `clarvo_control` (vía `docker service ps --no-trunc`) muestra su
+  propio historial de crash-loop en esa misma ventana
+  (`getaddrinfo ENOTFOUND mysql-control`, el DNS interno de Swarm
+  tampoco resolvía) — consistente con el host cayendo y volviendo, no
+  con un bug del servicio.
+
+**Impacto real verificado — ninguno en pagos**: se revisó
+`control_tenants.onboarding_borradores` filtrando por `creado_en` en la
+ventana completa de la caída (14 dic 12:00 UTC a 16 dic 02:00 UTC) —
+**cero filas**. Ninguna alta real (compra de un cliente nuevo) se quedó
+a medias por la caída; el correo de Stripe reportaba únicamente tráfico
+de modo PRUEBA (la sonda periódica de salud de
+`stripeWebhookHealth.js`/Kerberos, nunca un cobro real). Mismo criterio
+de verificación que el incidente del punto 465 (confirmar contra datos
+reales antes de descartar impacto, nunca asumir "no pasó nada" sin
+consultarlo).
+
+**Estado del servidor al cerrar este punto**: `docker service ls` → los
+9 servicios en `N/N` sano, `clarvo_control` con 42h de uptime continuo,
+sin ningún error nuevo en logs. Nada que reparar en código — el host ya
+se recuperó solo (Swarm reinició los servicios al volver el VPS).
+
+**Acción tomada, a petición explícita del usuario**: se configuró
+**UptimeRobot** (cuenta nueva, gratis, `aprado13@gmail.com`) con 3
+monitores HTTP, chequeo cada 5 min, alertas por correo activas:
+- `clarvo.mx` (sitio base/marketing)
+- `https://clarvo.mx/login`
+- `https://clarvo.mx/admin`
+
+Decisión de alcance: el usuario creó la cuenta y confirmó la contraseña
+él mismo (el agente nunca tipeó ni confirmó ningún password — solo
+llenó el campo de sitio a monitorear y el correo, siguiendo la regla de
+nunca manejar credenciales en nombre del usuario) — la automatización de
+navegador solo continuó después de que el usuario entró a la cuenta ya
+creada y compartió la URL del dashboard. Se omitió a propósito la
+"status page" pública que UptimeRobot ofrece en el onboarding (no fue
+pedida). Sin integración a Slack/SMS — solo correo, suficiente para este
+alcance.
+
+**Qué cubre y qué NO cubre este monitoreo**: detecta caídas de
+disponibilidad HTTP (el servidor no responde, 5xx, timeout) con
+granularidad de 5 minutos — exactamente el tipo de incidente de este
+punto. No reemplaza ningún monitoreo interno de la app (no sabe de
+`estado` de tenants, cuotas, ni de la salud específica del webhook de
+Stripe, eso lo sigue cubriendo `stripeWebhookHealth.js`/Kerberos). Es la
+primera vez que existe una alerta real e inmediata de "el sitio está
+caído" independiente de que un cliente se queje o de que un tercero
+(Stripe, en este caso) mande un correo por casualidad.
+
+**Pendiente, no bloqueante**: evaluar si conviene agregar un 4º monitor
+a un `/api/health` real de `backend`/`control` (confirma que la app
+responde, no solo que nginx del host esté arriba) — no se hizo en este
+punto por mantenerse dentro de lo pedido ("configura UptimeRobot para
+clarvo.mx"), queda como mejora futura si el usuario la pide.
