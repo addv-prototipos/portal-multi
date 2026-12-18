@@ -1770,3 +1770,56 @@ seguimiento comercial real a la cartera.
 - Gateado por `crmHabilitado`, sin dependencia de otro módulo, **activo por default en todos los
   planes salvo CLARVO Solicita** (decisión de gobierno del usuario, punto 515) — un tenant ya
   aprovisionado hereda el valor de su plan sin necesidad de reasignarlo a mano.
+
+## 31. Modo de venta por giro + cédula profesional en farmacia (Arquitectura A, 8 dic 2026, trabajo local sin desplegar)
+
+### US-134 — El negocio elige su giro y la pantalla de venta se adapta *(IMPLEMENTADA — punto 534)*
+Como **dueño de negocio**, quiero que "Registrar venta" me pida los campos que mi giro de verdad
+necesita (y ninguno más), para no tener que llenar ni leer campos que no aplican a lo que vendo.
+
+**Criterios de aceptación:**
+- 7 giros disponibles: Producto (clásico, default), Servicio, Farmacia, Abarrotes, Organizador de
+  eventos, Salón de belleza, Vendedor de bebidas.
+- El giro se elige en el onboarding público, se puede cambiar después desde `/control` → "Editar
+  empresa" → Suscripción, o por el propio dueño del negocio desde el asistente de soporte dentro
+  de `/admin` — sin pedirle a nadie, sin abrir un ticket.
+- Cada giro adapta solo los campos de "Registrar venta" que le aplican: servicio/salón (duración +
+  colaborador en salón), abarrotes (venta por peso), eventos (anticipo con saldo pendiente),
+  bebidas (variante del producto), farmacia (aviso de receta médica por producto).
+- El resto del sistema (Inventarios, Reportes, Cuentas por cobrar, Resumen financiero) funciona
+  igual sin importar el giro — no es un flag de plan/gobierno, es una preferencia de flujo.
+
+### US-135 — Cédula profesional obligatoria al vender medicamento con receta *(IMPLEMENTADA — punto 533)*
+Como **farmacéutico/dueño de farmacia**, quiero que el sistema me exija la cédula de quien
+prescribió antes de dejarme vender un medicamento controlado, para no saltarme el requisito por
+las prisas del mostrador.
+
+**Criterios de aceptación:**
+- Solo aplica con giro `farmacia` y cuando algún producto del carrito tiene `requiere_receta=1`
+  (el mismo campo de producto ya existente, sin flag nuevo de "antibiótico").
+- Basta texto O foto de la cédula, una sola vez por venta completa (no por línea de producto).
+- Bloqueo doble: client-side antes de permitir "Registrar venta", y servidor (400
+  `CEDULA_PROFESIONAL_REQUERIDA`) si de alguna forma se intenta sin ninguno de los dos.
+- La foto se valida por firma binaria real (nunca por el MIME que mande el navegador) antes de
+  guardarse en el almacenamiento del tenant.
+- Otros giros nunca ven este candado — scopeado 100% a `modoVenta === 'farmacia'`.
+
+## 32. Monitoreo externo de disponibilidad (17 dic 2026)
+
+### US-136 — Saber que el sitio está caído sin depender de que un cliente o un tercero avise *(IMPLEMENTADA — punto 535)*
+Como **dueño del producto**, quiero enterarme en minutos si `clarvo.mx` deja de responder, para no
+depender de que un cliente se queje o de que un correo de un tercero (Stripe, en este caso) lo
+revele por casualidad.
+
+**Criterios de aceptación:**
+- Disparado por un incidente real: el VPS de producción estuvo caído por completo ~34 horas
+  (14-15 dic 2026, corte abrupto del host/kernel distinto al reiniciar — mantenimiento forzado del
+  proveedor, sin relación con el código) y nadie se enteró hasta un correo de Stripe reportando
+  timeouts de webhook en modo prueba.
+- UptimeRobot (cuenta gratis) con 3 monitores HTTP — `clarvo.mx`, `https://clarvo.mx/login`,
+  `https://clarvo.mx/admin` — chequeo cada 5 minutos, alerta por correo activa.
+- No reemplaza ningún healthcheck interno de la app (`GET /api/health`,
+  `stripeWebhookHealth.js`/Kerberos) — cubre el caso que ninguno de esos puede ver: el host
+  completo sin responder nada, nginx incluido.
+- Verificado contra `onboarding_borradores` que la caída de 34h no dejó ninguna alta real a medias
+  — cero impacto en pagos, solo en la capacidad de enterarse a tiempo de una caída futura.

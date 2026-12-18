@@ -1888,3 +1888,48 @@ nunca propagarlo a `requiereFeature()`), `pendientes.html` (fila v-530
 verde), `README.md` (sección "App de control" + tabla de versionado,
 `control` 1.1.02→1.1.03), `US.md` (US-132/US-133 nuevas, sección 16).
 
+
+C165 10-dic 🎯 Sincronización de documentación: puntos 532 (asistente de
+soporte abierto a todos los perfiles + prioridad real, ya desplegado 2
+dic) y 533/534 (Arquitectura A — modo de venta por giro, 7 giros, +
+cédula profesional en farmacia, ambos locales sin desplegar) nunca
+habían llegado a `market.md`/`US.md`/`pendientes.html`/`cmem.md` — solo
+`PROJECT_STATE.md` los tenía, y de forma incompleta (punto 533 citaba
+"puntos 526-531" como la base del giro, referencia equivocada — esos
+puntos son Pedidos/CRM y "Generar link de pago", temas no relacionados).
+Corregido: punto 534 nuevo en `PROJECT_STATE.md` documentando la base
+completa de Arquitectura A (7 giros, 3 formas de cambiar el giro —
+onboarding, `/control`, asistente de soporte — adaptación real del modal
+de venta por giro), reconstruida contra el código real del commit
+`959fdef`. `market.md` (DOCS/`portalFac` y su espejo en `clarvo-Site`,
+usado como referencia para el FAQ del sitio) ganó el beneficio #17
+("Clarvo se ve diferente según tu giro") + 2 frases gancho nuevas, y el
+párrafo de "prueba de velocidad" se extendió para citar el giro como
+tercer ejemplo junto a Pedidos/CRM. `US.md` ganó sección 31 con
+US-134/US-135 (los números 132/133 ya estaban tomados por el punto
+530/531 — verificado antes de numerar, no asumido). `pendientes.html`
+ganó 3 filas (v-532 verde/desplegado, v-533/v-534 ámbar/local). Ningún
+código tocado en esta sesión — solo documentación.
+
+C166 17-dic 🎯 Correo real de Stripe (9 timeouts de webhook en modo
+prueba desde el 14 dic) investigado a fondo por SSH directo al VPS en
+vez de asumir que era solo el webhook — causa real: `clarvo-prod-01`
+(Vultr) estuvo caído por completo ~34h (14 dic 13:42 UTC → 15 dic 23:38
+UTC). Evidencia: `journalctl` corta en seco sin secuencia de apagado,
+kernel distinto en el boot siguiente (mantenimiento/reinicio forzado
+del hypervisor), cero tráfico en `nginx` del host en toda la ventana,
+`clarvo_control` en crash-loop (`ENOTFOUND mysql-control`) en el mismo
+rango. Verificado contra `onboarding_borradores` — cero altas reales
+atoradas, ningún cliente afectado. Documentado como punto 535 en
+`PROJECT_STATE.md`. A petición del usuario, se configuró UptimeRobot
+(cuenta nueva gratis, creada por el usuario — el agente nunca tocó el
+password, solo llenó sitio/correo antes y siguió la automatización
+después de que el usuario ya había entrado) con 3 monitores HTTP
+(`clarvo.mx`, `/login`, `/admin`, 5 min, alerta por correo). Commit
+`5caabf4` pusheado — en el camino, `git push` falló 403 (`gh` CLI tenía
+activa la cuenta `addv-sites`, sin permiso sobre
+`addv-prototipos/portal-multi`; mismo tipo de problema que S3018 del 8
+dic) — resuelto con `gh auth switch --user addv-prototipos`, sin tocar
+ninguna credencial a mano. Sincronizado después: `README.md` (nuevo
+ítem en "Confiabilidad" sobre monitoreo externo), `US.md` (sección 32,
+US-136), `pendientes.html` (fila nueva).

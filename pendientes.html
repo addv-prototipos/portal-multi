@@ -486,6 +486,34 @@
             <td class="col-detalle"><strong>CERRADO, desplegado y validado en producci&oacute;n, 30 nov 2026.</strong> El bot&oacute;n "Generar link de pago" (pesta&ntilde;a Suscripci&oacute;n del modal "Editar empresa") dejaba un stub honesto ("la integraci&oacute;n con Stripe todav&iacute;a est&aacute; pendiente") desde el punto 416 &mdash; ahora crea un Checkout Session real de Stripe (suscripci&oacute;n recurrente, mensual/anual seg&uacute;n el ciclo guardado, IVA 16% desglosado), reusando el mismo mecanismo que la reactivaci&oacute;n de un trial vencido (<code>POST /api/control/tenants/:slug/link-pago</code>). Bloquea con mensaje claro si falta guardar un ciclo de facturaci&oacute;n. El link se persiste (<code>stripe_checkout_session_id_pendiente</code>) y se reusa mientras siga sin pagarse &mdash; nunca crea una Payment Link hu&eacute;rfana en Stripe. Entrega por portapapeles. Probado real contra Docker + Stripe test mode (pago con tarjeta de prueba, webhook confirmado, <code>suscripcion_estatus</code> &rarr; "pagada"). Jest <code>control</code> 659/659 verde. Ver <code>PROJECT_STATE.md</code> punto 531.</td>
             <td class="col-estado"><span class="pill pill-green">Completado &mdash; desplegado y validado en producci&oacute;n (30 nov 2026)</span></td>
           </tr>
+          <tr data-app="admin" data-id="v-532">
+            <td class="col-check"><input type="checkbox" class="pend-check" data-id="v-532" aria-label="Marcar completado"></td>
+            <td class="col-punto">532</td>
+            <td class="col-item">Asistente de soporte (&iacute;cono de audifonos) abierto a todos los perfiles + prioridad real</td>
+            <td class="col-detalle"><strong>CERRADO, desplegado y validado en producci&oacute;n, 2 dic 2026.</strong> El bot&oacute;n de soporte dej&oacute; de ser solo-cuenta-ra&iacute;z &mdash; cualquier perfil real del tenant (administrador/fiscal/ventas/inventario) puede abrirlo. Prioridad real: si el tenant tiene activo el upscale "Soporte prioritario 24/7", el ticket sale con asunto <code>[PRIORITARIO]</code> y fila "Prioridad: Alta" en el correo (antes exist&iacute;a el cat&aacute;logo pero nunca se conectaba a nada funcional). Correo gana tambi&eacute;n "Tenant (slug)" y "Perfil" de quien mand&oacute; el ticket. Probado con clics reales (tenant <code>panes</code>, ambos casos: sin y con upscale activo). Jest <code>backend</code> 1449/1449 verde. Ver <code>PROJECT_STATE.md</code> punto 532.</td>
+            <td class="col-estado"><span class="pill pill-green">Completado &mdash; desplegado y validado en producci&oacute;n (2 dic 2026)</span></td>
+          </tr>
+          <tr data-app="admin" data-id="v-534">
+            <td class="col-check"><input type="checkbox" class="pend-check" data-id="v-534" aria-label="Marcar completado"></td>
+            <td class="col-punto">534</td>
+            <td class="col-item">Arquitectura A: modo de venta por giro (base &mdash; 7 giros)</td>
+            <td class="col-detalle"><strong>CERRADO en local, 8 dic 2026, pendiente de autorizaci&oacute;n para desplegar.</strong> Cada tenant gana <code>modo_venta</code> (producto/servicio/farmacia/abarrotes/eventos/salon/bebidas) que adapta el modal "Registrar venta" a su giro real &mdash; servicio/sal&oacute;n (duraci&oacute;n + colaborador), abarrotes (venta por peso), eventos (anticipo con saldo pendiente), bebidas (variante de producto), farmacia (aviso de receta). El giro se elige en el onboarding, se cambia desde <code>/control</code> &rarr; Editar empresa, o por el propio due&ntilde;o desde el asistente de soporte (chips de selecci&oacute;n) sin pedirle nada a nadie. No es flag de gobierno/plan. Ver <code>PROJECT_STATE.md</code> punto 534.</td>
+            <td class="col-estado"><span class="pill pill-amber">Local, sin desplegar</span></td>
+          </tr>
+          <tr data-app="admin" data-id="v-533">
+            <td class="col-check"><input type="checkbox" class="pend-check" data-id="v-533" aria-label="Marcar completado"></td>
+            <td class="col-punto">533</td>
+            <td class="col-item">C&eacute;dula profesional al vender medicamento con receta (giro farmacia)</td>
+            <td class="col-detalle"><strong>CERRADO en local, 7 dic 2026, pendiente de autorizaci&oacute;n para desplegar.</strong> Con giro <code>farmacia</code> y alg&uacute;n producto <code>requiere_receta=1</code> en el carrito, exige la c&eacute;dula profesional (texto O foto, una sola vez por venta) antes de permitir "Registrar venta" &mdash; candado client-side y servidor (400 <code>CEDULA_PROFESIONAL_REQUERIDA</code>), foto validada por firma binaria real. Probado real con API + clics (tenant <code>prueba-giro-farmacia-119026</code>, folio <code>OC-000005</code>). Jest <code>backend</code> 1433/1433 verde. Ver <code>PROJECT_STATE.md</code> punto 533.</td>
+            <td class="col-estado"><span class="pill pill-amber">Local, sin desplegar</span></td>
+          </tr>
+          <tr data-app="todos" data-id="v-535">
+            <td class="col-check"><input type="checkbox" class="pend-check" data-id="v-535" aria-label="Marcar completado"></td>
+            <td class="col-punto">535</td>
+            <td class="col-item">Incidente real: VPS ca&iacute;do ~34h (14-15 dic) + monitoreo de uptime externo (UptimeRobot)</td>
+            <td class="col-detalle"><strong>CERRADO, 17 dic 2026.</strong> Correo de Stripe (9 timeouts de webhook en modo prueba) investigado a fondo &mdash; causa real: <code>clarvo-prod-01</code> (Vultr) estuvo ca&iacute;do por completo ~34h (14 dic 13:42 UTC &rarr; 15 dic 23:38 UTC), no solo el webhook. Evidencia real por SSH: <code>journalctl</code> corta en seco sin apagado ordenado, kernel distinto en el boot siguiente (mantenimiento/reinicio forzado del proveedor), cero tr&aacute;fico en nginx del host en toda la ventana. Verificado contra <code>onboarding_borradores</code>: cero altas reales atoradas, ning&uacute;n cliente afectado. Se configur&oacute; UptimeRobot (cuenta gratis) con 3 monitores HTTP (<code>clarvo.mx</code>, <code>/login</code>, <code>/admin</code>, cada 5 min, alerta por correo) para detectar la pr&oacute;xima ca&iacute;da sin depender de un tercero. Ver <code>PROJECT_STATE.md</code> punto 535.</td>
+            <td class="col-estado"><span class="pill pill-green">Completado &mdash; monitoreo activo en producci&oacute;n (17 dic 2026)</span></td>
+          </tr>
         </tbody>
       </table>
     </div>
