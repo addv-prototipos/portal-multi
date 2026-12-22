@@ -5805,6 +5805,126 @@
     </div>
   </div>
 
+  <!-- Cambio de giro con archivado (Arquitectura A, Segmento e) — modal de
+       confirmación disparado SOLO cuando GET .../modo-venta/impacto
+       responde disparaCambio:true (datos reales de por medio). El caso
+       "sin impacto" (primera vez, o sin datos) nunca abre este modal —
+       sigue el flujo directo de siempre dentro del asistente de soporte. -->
+  <div class="modal-overlay" id="cambio-giro-modal-overlay" hidden>
+    <div class="modal cambio-giro-modal" role="dialog" aria-modal="true" aria-labelledby="cambio-giro-modal-title">
+      <h2 id="cambio-giro-modal-title">Cambiar el giro de tu negocio</h2>
+
+      <div class="cancelacion-paso" id="cambio-giro-paso-cargando">
+        <p>Revisando qué cambia…</p>
+      </div>
+
+      <!-- Caso: ya hay un archivo de otro giro pendiente, sin restaurar
+           ni vencer, y el giro elegido no coincide con ese — no hay nada
+           que hacer aquí salvo cerrar y resolver eso primero. -->
+      <div class="cancelacion-paso" id="cambio-giro-paso-bloqueado" hidden>
+        <p class="cancelacion-timeline-nota" id="cambio-giro-bloqueado-texto">—</p>
+        <div class="btn-row">
+          <button type="button" class="btn btn-primary" id="btn-cambio-giro-bloqueado-cerrar">Entendido</button>
+        </div>
+      </div>
+
+      <!-- Caso: restauración — el giro elegido es exactamente el que se
+           archivó, dentro del año. Fricción simple (no la doble de abajo,
+           esto es reversible y beneficioso, no destructivo). -->
+      <div class="cancelacion-paso" id="cambio-giro-paso-restaurar" hidden>
+        <p class="cancelacion-timeline-nota">
+          Vas a restaurar tu catálogo, ventas e inventario del giro
+          "<strong id="cambio-giro-restaurar-giro">—</strong>". Las imágenes de
+          producto de ese giro <strong>no se recuperan</strong> (se eliminaron
+          de forma definitiva al cambiar) — el producto vuelve a operar sin
+          imagen, puedes subir una nueva si quieres.
+        </p>
+        <p class="field-error" id="cambio-giro-restaurar-error" role="alert"></p>
+        <div class="btn-row">
+          <button type="button" class="btn btn-secondary" id="btn-cambio-giro-restaurar-cancelar">Cancelar</button>
+          <button type="button" class="btn btn-primary" id="btn-cambio-giro-restaurar-confirmar">Sí, restaurar</button>
+        </div>
+      </div>
+
+      <!-- Caso normal: cambio con datos reales → se archiva/borra. Paso 1:
+           el resumen completo de impacto antes de cualquier fricción. -->
+      <div class="cancelacion-paso" id="cambio-giro-paso-impacto" hidden>
+        <p class="cancelacion-timeline-nota">
+          Cambiar a "<strong id="cambio-giro-impacto-giro">—</strong>" archiva
+          tu catálogo, ventas e inventario actuales por 1 año (se restauran
+          solo si regresas a este mismo giro dentro de ese año — sin las
+          imágenes de producto, esas se borran ya) y <strong>borra sin poder
+          recuperarse</strong>:
+        </p>
+        <ul class="cambio-giro-impacto-lista" id="cambio-giro-impacto-lista"></ul>
+        <div class="cambio-giro-cxc-aviso" id="cambio-giro-cxc-aviso" hidden>
+          <p>
+            Tienes <strong id="cambio-giro-cxc-count">0</strong> cuenta(s) por
+            cobrar pendiente(s) del giro actual — se pierden con este cambio.
+            Descárgalas antes de continuar si quieres seguir cobrándolas por
+            tu cuenta.
+          </p>
+          <button type="button" class="btn btn-secondary" id="btn-cambio-giro-exportar-cxc">Descargar pendientes (CSV)</button>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn btn-secondary" id="btn-cambio-giro-impacto-cancelar">Cancelar</button>
+          <button type="button" class="btn btn-primary" id="btn-cambio-giro-impacto-continuar">Continuar</button>
+        </div>
+      </div>
+
+      <!-- Paso 2 (solo si hay solicitudes de factura pendientes): bloquea
+           hasta resolver, o exige la frase exacta para forzar el borrado
+           de esas solicitudes junto con todo lo demás. -->
+      <div class="cancelacion-paso" id="cambio-giro-paso-facturas" hidden>
+        <p class="cancelacion-timeline-nota">
+          Hay <strong id="cambio-giro-facturas-count">0</strong> solicitud(es)
+          de factura pendiente(s) del giro actual — se perderán si continúas.
+          Resuélvelas primero (<a href="#" id="cambio-giro-facturas-link">ir a Tickets</a>),
+          o escribe la frase de abajo para forzar el cambio de todas formas.
+        </p>
+        <div class="field">
+          <label for="cambio-giro-facturas-frase-input">Escribe <strong>estoy de acuerdo en borrarlo</strong></label>
+          <input type="text" id="cambio-giro-facturas-frase-input" autocomplete="off" spellcheck="false" placeholder="estoy de acuerdo en borrarlo" />
+        </div>
+        <p class="field-error" id="cambio-giro-facturas-error" role="alert"></p>
+        <div class="btn-row">
+          <button type="button" class="btn btn-secondary" id="btn-cambio-giro-facturas-volver">Volver</button>
+          <button type="button" class="btn-danger-text" id="btn-cambio-giro-facturas-continuar" disabled>Continuar de todas formas</button>
+        </div>
+      </div>
+
+      <!-- Paso 3: doble fricción, primera parte — mismo patrón exacto que
+           cancelar suscripción. -->
+      <div class="cancelacion-paso" id="cambio-giro-paso-confirmar" hidden>
+        <p class="cancelacion-timeline-nota">Esto no se puede deshacer salvo regresando a este mismo giro dentro del año.</p>
+        <div class="field">
+          <label for="cambio-giro-escribir-input">Escribe <strong>cambiar giro</strong> para continuar</label>
+          <input type="text" id="cambio-giro-escribir-input" autocomplete="off" spellcheck="false" placeholder="cambiar giro" />
+        </div>
+        <p class="field-error" id="cambio-giro-confirmar-error" role="alert"></p>
+        <div class="btn-row">
+          <button type="button" class="btn btn-secondary" id="btn-cambio-giro-confirmar-volver">Volver</button>
+          <button type="button" class="btn-danger-text" id="btn-cambio-giro-confirmar-continuar" disabled>Continuar</button>
+        </div>
+      </div>
+
+      <!-- Paso 4: doble fricción, segunda parte — código generado. -->
+      <div class="cancelacion-paso" id="cambio-giro-paso-codigo" hidden>
+        <p class="cancelacion-timeline-nota">Para terminar, escribe el código que generamos para ti.</p>
+        <p class="cancelacion-codigo-generado" id="cambio-giro-codigo-generado" aria-live="polite">—</p>
+        <div class="field">
+          <label for="cambio-giro-codigo-input">Código de confirmación</label>
+          <input type="text" id="cambio-giro-codigo-input" autocomplete="off" spellcheck="false" placeholder="Escribe el código de arriba" />
+        </div>
+        <p class="field-error" id="cambio-giro-codigo-error" role="alert"></p>
+        <div class="btn-row">
+          <button type="button" class="btn btn-secondary" id="btn-cambio-giro-codigo-volver">Volver</button>
+          <button type="button" class="btn-danger-text" id="btn-cambio-giro-confirmar-final" disabled>Confirmar cambio de giro</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal de error al registrar una venta (punto 261) — reemplaza el
        texto chico casi invisible que quedaba al fondo del wizard. Aplica
        a CUALQUIER error de guardado, no solo falta de stock: con

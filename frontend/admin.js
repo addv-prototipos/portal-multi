@@ -501,6 +501,43 @@
     cancelacionCodigoError: document.getElementById('cancelacion-codigo-error'),
     btnCancelacionCodigoVolver: document.getElementById('btn-cancelacion-codigo-volver'),
     btnCancelacionConfirmarSi: document.getElementById('btn-cancelacion-confirmar-si'),
+    // Cambio de giro con archivado (Arquitectura A, Segmento e).
+    cambioGiroModalOverlay: document.getElementById('cambio-giro-modal-overlay'),
+    cambioGiroPasoCargando: document.getElementById('cambio-giro-paso-cargando'),
+    cambioGiroPasoBloqueado: document.getElementById('cambio-giro-paso-bloqueado'),
+    cambioGiroBloqueadoTexto: document.getElementById('cambio-giro-bloqueado-texto'),
+    btnCambioGiroBloqueadoCerrar: document.getElementById('btn-cambio-giro-bloqueado-cerrar'),
+    cambioGiroPasoRestaurar: document.getElementById('cambio-giro-paso-restaurar'),
+    cambioGiroRestaurarGiro: document.getElementById('cambio-giro-restaurar-giro'),
+    cambioGiroRestaurarError: document.getElementById('cambio-giro-restaurar-error'),
+    btnCambioGiroRestaurarCancelar: document.getElementById('btn-cambio-giro-restaurar-cancelar'),
+    btnCambioGiroRestaurarConfirmar: document.getElementById('btn-cambio-giro-restaurar-confirmar'),
+    cambioGiroPasoImpacto: document.getElementById('cambio-giro-paso-impacto'),
+    cambioGiroImpactoGiro: document.getElementById('cambio-giro-impacto-giro'),
+    cambioGiroImpactoLista: document.getElementById('cambio-giro-impacto-lista'),
+    cambioGiroCxcAviso: document.getElementById('cambio-giro-cxc-aviso'),
+    cambioGiroCxcCount: document.getElementById('cambio-giro-cxc-count'),
+    btnCambioGiroExportarCxc: document.getElementById('btn-cambio-giro-exportar-cxc'),
+    btnCambioGiroImpactoCancelar: document.getElementById('btn-cambio-giro-impacto-cancelar'),
+    btnCambioGiroImpactoContinuar: document.getElementById('btn-cambio-giro-impacto-continuar'),
+    cambioGiroPasoFacturas: document.getElementById('cambio-giro-paso-facturas'),
+    cambioGiroFacturasCount: document.getElementById('cambio-giro-facturas-count'),
+    cambioGiroFacturasLink: document.getElementById('cambio-giro-facturas-link'),
+    cambioGiroFacturasFraseInput: document.getElementById('cambio-giro-facturas-frase-input'),
+    cambioGiroFacturasError: document.getElementById('cambio-giro-facturas-error'),
+    btnCambioGiroFacturasVolver: document.getElementById('btn-cambio-giro-facturas-volver'),
+    btnCambioGiroFacturasContinuar: document.getElementById('btn-cambio-giro-facturas-continuar'),
+    cambioGiroPasoConfirmar: document.getElementById('cambio-giro-paso-confirmar'),
+    cambioGiroEscribirInput: document.getElementById('cambio-giro-escribir-input'),
+    cambioGiroConfirmarError: document.getElementById('cambio-giro-confirmar-error'),
+    btnCambioGiroConfirmarVolver: document.getElementById('btn-cambio-giro-confirmar-volver'),
+    btnCambioGiroConfirmarContinuar: document.getElementById('btn-cambio-giro-confirmar-continuar'),
+    cambioGiroPasoCodigo: document.getElementById('cambio-giro-paso-codigo'),
+    cambioGiroCodigoGenerado: document.getElementById('cambio-giro-codigo-generado'),
+    cambioGiroCodigoInput: document.getElementById('cambio-giro-codigo-input'),
+    cambioGiroCodigoError: document.getElementById('cambio-giro-codigo-error'),
+    btnCambioGiroCodigoVolver: document.getElementById('btn-cambio-giro-codigo-volver'),
+    btnCambioGiroConfirmarFinal: document.getElementById('btn-cambio-giro-confirmar-final'),
     micuentaFacturacionCard: document.getElementById('micuenta-facturacion-card'),
     micuentaFacturacionVacia: document.getElementById('micuenta-facturacion-vacia'),
     micuentaFacturacionVaciaTitulo: document.getElementById('micuenta-facturacion-vacia-titulo'),
@@ -9064,28 +9101,290 @@
         const giro = SOPORTE_GIROS.find((g) => g.valor === btn.dataset.giro);
         soporteAgregarMensaje('usuario', giro.etiqueta);
         soporteMostrarControles('');
-        const authHeader = getAuthHeader();
-        try {
-          const res = await fetch(`${API_BASE}/admin/mi-cuenta/modo-venta`, {
-            method: 'PUT',
-            headers: { Authorization: authHeader, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ modoVenta: giro.valor }),
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok) {
-            soporteAgregarMensaje('bot', `<p>No se pudo actualizar: ${soporteEscape(data.error || 'intenta de nuevo.')}</p>`);
-            return;
-          }
-          tenantModoVenta = giro.valor;
-          aplicarVisibilidadInventarioEnVentas();
-          soporteAgregarMensaje(
-            'bot',
-            `<p>Listo — "Registrar venta" ya quedó en modo "${soporteEscape(giro.etiqueta)}". Ábrelo para verlo.</p>`
-          );
-        } catch (err) {
-          soporteAgregarMensaje('bot', '<p>No se pudo conectar con el servidor. Intenta de nuevo.</p>');
-        }
+        await manejarCambioGiroDesdeChip(giro);
       });
+    });
+  }
+
+  // Cambio de giro con archivado (Arquitectura A, Segmento e): decide si
+  // el cambio es directo (comportamiento de SIEMPRE, sin tocar nada) o si
+  // hay datos reales de por medio y hay que abrir el modal de impacto.
+  // GET .../impacto nunca escribe nada — es seguro llamarlo siempre.
+  let cambioGiroContexto = null;
+
+  async function cambiarModoVentaDirecto(giro) {
+    const authHeader = getAuthHeader();
+    try {
+      const res = await fetch(`${API_BASE}/admin/mi-cuenta/modo-venta`, {
+        method: 'PUT',
+        headers: { Authorization: authHeader, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ modoVenta: giro.valor }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        soporteAgregarMensaje('bot', `<p>No se pudo actualizar: ${soporteEscape(data.error || 'intenta de nuevo.')}</p>`);
+        return;
+      }
+      tenantModoVenta = giro.valor;
+      aplicarVisibilidadInventarioEnVentas();
+      soporteAgregarMensaje(
+        'bot',
+        `<p>Listo — "Registrar venta" ya quedó en modo "${soporteEscape(giro.etiqueta)}". Ábrelo para verlo.</p>`
+      );
+    } catch (err) {
+      soporteAgregarMensaje('bot', '<p>No se pudo conectar con el servidor. Intenta de nuevo.</p>');
+    }
+  }
+
+  async function manejarCambioGiroDesdeChip(giro) {
+    const authHeader = getAuthHeader();
+    let evaluacion;
+    try {
+      const res = await fetch(
+        `${API_BASE}/admin/mi-cuenta/modo-venta/impacto?nuevoModoVenta=${encodeURIComponent(giro.valor)}`,
+        { headers: { Authorization: authHeader } }
+      );
+      evaluacion = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(evaluacion.error || 'No se pudo revisar el impacto del cambio.');
+    } catch (err) {
+      soporteAgregarMensaje('bot', `<p>${soporteEscape(err.message || 'No se pudo conectar con el servidor.')}</p>`);
+      return;
+    }
+
+    if (!evaluacion.disparaCambio) {
+      await cambiarModoVentaDirecto(giro);
+      return;
+    }
+
+    cambioGiroContexto = { giro, evaluacion };
+    abrirModalCambioGiro();
+  }
+
+  function ocultarPasosCambioGiro() {
+    els.cambioGiroModalOverlay.querySelectorAll('.cancelacion-paso').forEach((p) => {
+      p.hidden = true;
+    });
+  }
+
+  function cerrarModalCambioGiro() {
+    els.cambioGiroModalOverlay.hidden = true;
+    cambioGiroContexto = null;
+  }
+
+  function abrirModalCambioGiro() {
+    const { giro, evaluacion } = cambioGiroContexto;
+    els.cambioGiroModalOverlay.hidden = false;
+    ocultarPasosCambioGiro();
+
+    if (evaluacion.bloqueadoPorArchivoPendiente) {
+      els.cambioGiroBloqueadoTexto.textContent =
+        `Ya hay datos archivados de tu cambio anterior (desde "${evaluacion.giroAnterior}") sin restaurar ni vencer. ` +
+        `Elige de nuevo ese giro para restaurarlos, o espera a que se cumpla el año, antes de cambiar a "${giro.etiqueta}".`;
+      els.cambioGiroPasoBloqueado.hidden = false;
+      return;
+    }
+
+    if (evaluacion.esRestauracion) {
+      els.cambioGiroRestaurarGiro.textContent = giro.etiqueta;
+      els.cambioGiroRestaurarError.textContent = '';
+      els.cambioGiroPasoRestaurar.hidden = false;
+      return;
+    }
+
+    irAPasoImpactoCambioGiro();
+  }
+
+  function irAPasoImpactoCambioGiro() {
+    const { giro, evaluacion } = cambioGiroContexto;
+    ocultarPasosCambioGiro();
+    els.cambioGiroImpactoGiro.textContent = giro.etiqueta;
+    const items = [];
+    const b = evaluacion.impactoBorrado || {};
+    if (b.pedidos) items.push(`${b.pedidos} pedido(s)/cotización(es)`);
+    if (b.promocionesActivas) items.push(`${b.promocionesActivas} promoción(es) activa(s)`);
+    if (b.notificaciones) items.push(`${b.notificaciones} notificación(es) de clientes (se reemplazan por un aviso genérico)`);
+    if (b.productosConImagen) items.push(`${b.productosConImagen} foto(s) de producto (sin poder recuperarse, ni siquiera restaurando después)`);
+    if (items.length === 0) items.push('Nada por este lado — no hay pedidos, promociones ni fotos activas ahora mismo.');
+    els.cambioGiroImpactoLista.innerHTML = items
+      .map(
+        (texto) =>
+          `<li><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6 6 18M6 6l12 12"/></svg>${soporteEscape(texto)}</li>`
+      )
+      .join('');
+    const hayCxc = Number(evaluacion.cxcPendiente) > 0;
+    els.cambioGiroCxcAviso.hidden = !hayCxc;
+    if (hayCxc) els.cambioGiroCxcCount.textContent = evaluacion.cxcPendiente;
+    els.cambioGiroPasoImpacto.hidden = false;
+  }
+
+  function irAPasoFacturasCambioGiro() {
+    const { evaluacion } = cambioGiroContexto;
+    ocultarPasosCambioGiro();
+    els.cambioGiroFacturasCount.textContent = evaluacion.ticketsPendientes;
+    els.cambioGiroFacturasFraseInput.value = '';
+    els.cambioGiroFacturasError.textContent = '';
+    els.btnCambioGiroFacturasContinuar.disabled = true;
+    els.cambioGiroPasoFacturas.hidden = false;
+  }
+
+  function irAPasoConfirmarCambioGiro() {
+    ocultarPasosCambioGiro();
+    els.cambioGiroEscribirInput.value = '';
+    els.cambioGiroConfirmarError.textContent = '';
+    els.btnCambioGiroConfirmarContinuar.disabled = true;
+    els.cambioGiroPasoConfirmar.hidden = false;
+  }
+
+  function generarCodigoCambioGiro() {
+    const alfabeto = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+    let codigo = '';
+    for (let i = 0; i < 6; i += 1) {
+      codigo += alfabeto[Math.floor(Math.random() * alfabeto.length)];
+    }
+    return codigo;
+  }
+
+  let cambioGiroCodigoGenerado = null;
+
+  function irAPasoCodigoCambioGiro() {
+    ocultarPasosCambioGiro();
+    cambioGiroCodigoGenerado = generarCodigoCambioGiro();
+    els.cambioGiroCodigoGenerado.textContent = cambioGiroCodigoGenerado;
+    els.cambioGiroCodigoInput.value = '';
+    els.cambioGiroCodigoError.textContent = '';
+    els.btnCambioGiroConfirmarFinal.disabled = true;
+    els.cambioGiroPasoCodigo.hidden = false;
+  }
+
+  async function ejecutarCambioGiroFinal(fraseFacturaPendiente) {
+    const { giro } = cambioGiroContexto;
+    const authHeader = getAuthHeader();
+    els.btnCambioGiroConfirmarFinal.disabled = true;
+    try {
+      const res = await fetch(`${API_BASE}/admin/mi-cuenta/modo-venta`, {
+        method: 'PUT',
+        headers: { Authorization: authHeader, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ modoVenta: giro.valor, fraseFacturaPendiente }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (data.codigo === 'facturas_pendientes') {
+          cambioGiroContexto.evaluacion.ticketsPendientes = data.ticketsPendientes;
+          irAPasoFacturasCambioGiro();
+          els.cambioGiroFacturasError.textContent = data.error || 'No se pudo confirmar.';
+          return;
+        }
+        els.cambioGiroCodigoError.textContent = data.error || 'No se pudo cambiar el giro. Intenta de nuevo.';
+        els.btnCambioGiroConfirmarFinal.disabled = false;
+        return;
+      }
+      tenantModoVenta = giro.valor;
+      aplicarVisibilidadInventarioEnVentas();
+      cerrarModalCambioGiro();
+      soporteAgregarMensaje(
+        'bot',
+        `<p>Listo — "Registrar venta" ya quedó en modo "${soporteEscape(giro.etiqueta)}". Ábrelo para verlo.</p>`
+      );
+    } catch (err) {
+      els.cambioGiroCodigoError.textContent = 'No se pudo conectar con el servidor. Intenta de nuevo.';
+      els.btnCambioGiroConfirmarFinal.disabled = false;
+    }
+  }
+
+  async function ejecutarRestauracionGiro() {
+    const { giro } = cambioGiroContexto;
+    const authHeader = getAuthHeader();
+    els.btnCambioGiroRestaurarConfirmar.disabled = true;
+    try {
+      const res = await fetch(`${API_BASE}/admin/mi-cuenta/modo-venta`, {
+        method: 'PUT',
+        headers: { Authorization: authHeader, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ modoVenta: giro.valor }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        els.cambioGiroRestaurarError.textContent = data.error || 'No se pudo restaurar. Intenta de nuevo.';
+        els.btnCambioGiroRestaurarConfirmar.disabled = false;
+        return;
+      }
+      tenantModoVenta = giro.valor;
+      aplicarVisibilidadInventarioEnVentas();
+      cerrarModalCambioGiro();
+      soporteAgregarMensaje(
+        'bot',
+        `<p>Listo — restauramos tu información de "${soporteEscape(giro.etiqueta)}" y "Registrar venta" ya quedó en ese modo.</p>`
+      );
+    } catch (err) {
+      els.cambioGiroRestaurarError.textContent = 'No se pudo conectar con el servidor. Intenta de nuevo.';
+      els.btnCambioGiroRestaurarConfirmar.disabled = false;
+    }
+  }
+
+  if (els.cambioGiroModalOverlay) {
+    els.btnCambioGiroBloqueadoCerrar.addEventListener('click', cerrarModalCambioGiro);
+    els.btnCambioGiroRestaurarCancelar.addEventListener('click', cerrarModalCambioGiro);
+    els.btnCambioGiroRestaurarConfirmar.addEventListener('click', ejecutarRestauracionGiro);
+    els.btnCambioGiroImpactoCancelar.addEventListener('click', cerrarModalCambioGiro);
+    els.btnCambioGiroImpactoContinuar.addEventListener('click', () => {
+      const { evaluacion } = cambioGiroContexto;
+      if (evaluacion.ticketsPendientes > 0) {
+        irAPasoFacturasCambioGiro();
+      } else {
+        irAPasoConfirmarCambioGiro();
+      }
+    });
+    els.btnCambioGiroExportarCxc.addEventListener('click', async () => {
+      const authHeader = getAuthHeader();
+      try {
+        const res = await fetch(`${API_BASE}/admin/mi-cuenta/modo-venta/cxc-pendiente.csv`, {
+          headers: { Authorization: authHeader },
+        });
+        if (!res.ok) throw new Error('No se pudo generar el archivo.');
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const enlace = document.createElement('a');
+        enlace.href = url;
+        enlace.download = 'cuentas-por-cobrar-pendientes.csv';
+        document.body.appendChild(enlace);
+        enlace.click();
+        enlace.remove();
+        URL.revokeObjectURL(url);
+      } catch (err) {
+        showToast('No se pudo descargar el CSV de cuentas por cobrar.', true);
+      }
+    });
+    els.cambioGiroFacturasFraseInput.addEventListener('input', () => {
+      els.btnCambioGiroFacturasContinuar.disabled =
+        els.cambioGiroFacturasFraseInput.value.trim().toLowerCase() !== 'estoy de acuerdo en borrarlo';
+    });
+    els.btnCambioGiroFacturasVolver.addEventListener('click', irAPasoImpactoCambioGiro);
+    els.btnCambioGiroFacturasContinuar.addEventListener('click', () => {
+      cambioGiroContexto.fraseFacturaPendiente = els.cambioGiroFacturasFraseInput.value.trim();
+      irAPasoConfirmarCambioGiro();
+    });
+    els.cambioGiroEscribirInput.addEventListener('input', () => {
+      els.btnCambioGiroConfirmarContinuar.disabled = els.cambioGiroEscribirInput.value.trim().toLowerCase() !== 'cambiar giro';
+    });
+    els.btnCambioGiroConfirmarVolver.addEventListener('click', () => {
+      if (cambioGiroContexto.evaluacion.ticketsPendientes > 0) {
+        irAPasoFacturasCambioGiro();
+      } else {
+        irAPasoImpactoCambioGiro();
+      }
+    });
+    els.btnCambioGiroConfirmarContinuar.addEventListener('click', irAPasoCodigoCambioGiro);
+    els.cambioGiroCodigoInput.addEventListener('input', () => {
+      els.btnCambioGiroConfirmarFinal.disabled =
+        els.cambioGiroCodigoInput.value.trim().toUpperCase() !== cambioGiroCodigoGenerado;
+    });
+    els.btnCambioGiroCodigoVolver.addEventListener('click', irAPasoConfirmarCambioGiro);
+    els.btnCambioGiroConfirmarFinal.addEventListener('click', () => {
+      ejecutarCambioGiroFinal(cambioGiroContexto.fraseFacturaPendiente);
+    });
+    els.cambioGiroFacturasLink.addEventListener('click', (e) => {
+      e.preventDefault();
+      cerrarModalCambioGiro();
+      cambiarVistaPrincipal('tickets');
     });
   }
 

@@ -904,6 +904,24 @@ async function ensureSchema(db = pool) {
     await db.query('ALTER TABLE ordenes_compra ADD KEY idx_ordenes_compra_periodo (periodo_archivado)');
   }
 
+  // Cambio de giro con archivado (Arquitectura A, punto en curso): al
+  // cambiar `modo_venta` con datos reales, el catálogo/historial del giro
+  // anterior se archiva 1 año (restaurable si se regresa al MISMO giro
+  // dentro de esa ventana) en vez de seguir activo bajo el giro nuevo.
+  // `archivado_giro_en` es un estado DISTINTO del archivado mensual de
+  // arriba (`archivado_en`/`periodo_archivado`, punto 158, cierre
+  // contable) y también distinto del soft-delete manual (`activo=0`,
+  // "Reportes → Eliminados") — nunca reusar ninguno de los dos, se
+  // confundiría un archivado automático por cambio de giro con un cierre
+  // de mes o un borrado manual intencional del usuario. NULL = no
+  // archivado por este motivo (el caso normal). La purga real a 1 año
+  // corre desde `control/` vía `/internal/giro/purgar/:slug` — ver
+  // `control/utils/cambioGiroJob.js`.
+  if (!nombresArchivadoOrdenes.includes('archivado_giro_en')) {
+    await db.query('ALTER TABLE ordenes_compra ADD COLUMN archivado_giro_en DATETIME NULL');
+    await db.query('ALTER TABLE ordenes_compra ADD KEY idx_ordenes_compra_archivado_giro_en (archivado_giro_en)');
+  }
+
   // Bug real corregido (2026-09-02, reportado por el usuario — ver
   // PROJECT_STATE.md): "facturado" se calculaba en vivo con un EXISTS
   // contra `tickets` (estatus='listo') — en cuanto la limpieza automática
@@ -1213,6 +1231,21 @@ async function ensureSchema(db = pool) {
   const colTipoNotifCliente = colsNotifCliente.find((c) => c.COLUMN_NAME === 'tipo');
   if (colTipoNotifCliente && !colTipoNotifCliente.COLUMN_TYPE.includes('venta_registrada')) {
     await db.query("ALTER TABLE notificaciones_cliente MODIFY COLUMN tipo ENUM('pago_registrado','promocion','venta_registrada') NOT NULL");
+  }
+  // Cuarto valor del ENUM "tipo" (aviso_general, cambio de giro con
+  // archivado — Arquitectura A, punto en curso): única notificación de
+  // reemplazo que queda tras borrar TODAS las notificaciones reales del
+  // cliente al cambiar de giro (ver backend/utils/cambioGiroLimpieza.js)
+  // — a propósito genérica ("la configuración de la empresa cambió"),
+  // nunca menciona el giro ni qué se borró. `rfc = NULL` (broadcast a
+  // todos los clientes del tenant), igual que 'promocion'.
+  const [colsNotifClienteV2] = await db.query(
+    `SELECT COLUMN_NAME, COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'notificaciones_cliente' AND COLUMN_NAME = 'tipo'`
+  );
+  if (colsNotifClienteV2[0] && !colsNotifClienteV2[0].COLUMN_TYPE.includes('aviso_general')) {
+    await db.query(
+      "ALTER TABLE notificaciones_cliente MODIFY COLUMN tipo ENUM('pago_registrado','promocion','venta_registrada','aviso_general') NOT NULL"
+    );
   }
 
   // Gastos de la operación (módulo "Gastos", ver PROJECT_STATE.md):
@@ -1694,6 +1727,17 @@ async function ensureSchema(db = pool) {
     await db.query('ALTER TABLE productos ADD COLUMN imagen_actualizada_en DATETIME NULL');
   }
 
+  // Cambio de giro con archivado — mismo criterio y mismo nombre de
+  // columna que `ordenes_compra.archivado_giro_en` de arriba (ver ese
+  // comentario para el detalle completo). Las fotos de producto en
+  // Garage se borran de inmediato al archivar (nunca esperan el año) —
+  // esta columna solo marca el registro, no implica que su imagen siga
+  // existiendo.
+  if (!nombresColumnasProductos.includes('archivado_giro_en')) {
+    await db.query('ALTER TABLE productos ADD COLUMN archivado_giro_en DATETIME NULL');
+    await db.query('ALTER TABLE productos ADD KEY idx_productos_archivado_giro_en (archivado_giro_en)');
+  }
+
   const [columnasMovimientos] = await db.query(
     `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'movimientos_inventario'`
@@ -1707,6 +1751,12 @@ async function ensureSchema(db = pool) {
   }
   if (!nombresColumnasMovimientos.includes('costo_original')) {
     await db.query('ALTER TABLE movimientos_inventario ADD COLUMN costo_original DECIMAL(12,4) NULL');
+  }
+  // Cambio de giro con archivado — mismo criterio que
+  // `ordenes_compra.archivado_giro_en`/`productos.archivado_giro_en`.
+  if (!nombresColumnasMovimientos.includes('archivado_giro_en')) {
+    await db.query('ALTER TABLE movimientos_inventario ADD COLUMN archivado_giro_en DATETIME NULL');
+    await db.query('ALTER TABLE movimientos_inventario ADD KEY idx_movimientos_archivado_giro_en (archivado_giro_en)');
   }
   const [checkMonedaMovimiento] = await db.query(
     `SELECT CONSTRAINT_NAME FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS

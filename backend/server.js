@@ -127,6 +127,15 @@ const {
   CLAVE_ULTIMA_LIMPIEZA_ORDENES,
 } = require('./utils/ticketsCleanup');
 const { generarYEnviarReporte, generarContenidoMD, guardarReporte, generarCSV, generarExcelBuffer } = require('./utils/reportes');
+const { ejecutarPurgaGiroAutomatica } = require('./utils/cambioGiroArchivo');
+const {
+  ErrorArchivoGiroPendienteOtroGiro,
+  ErrorFacturasPendientesBloquean,
+  evaluarImpactoCambioGiro,
+  ejecutarCambioGiroConImpacto,
+} = require('./utils/cambioGiroOrquestador');
+const { exportarCxcPendienteCSV } = require('./utils/cambioGiroArchivado');
+const { listarTicketsPendientes } = require('./utils/cambioGiroFactura');
 const {
   categoriaGastoExiste,
   listarCategoriasGastos,
@@ -5653,6 +5662,68 @@ async function llamarControlInterno(ruta, body) {
 // proyecto). Disparado desde el asistente de ayuda de /admin ("¿Puedo
 // cambiar el tipo de vista de Registrar venta?").
 const MODOS_VENTA_VALIDOS_ADMIN = ['producto', 'servicio', 'farmacia', 'abarrotes', 'eventos', 'salon', 'bebidas'];
+
+// Cambio de giro con archivado (Segmento e): el estado real de "hay un
+// archivo pendiente de un swap anterior" vive en `control_tenants.tenants`
+// (columnas del Segmento a) — se resuelve aquí mismo, nunca se agrega al
+// SELECT de tenantContext.js a propósito (no es un flag de gobierno que
+// toda request necesite, es estado operativo que solo estas 3 rutas
+// consultan).
+async function obtenerEstadoArchivoGiroControl(slug) {
+  const [filas] = await obtenerPoolControl().query(
+    'SELECT giro_anterior_archivado, giro_archivo_en, giro_aviso_purga_enviado_en FROM tenants WHERE slug = ? LIMIT 1',
+    [slug]
+  );
+  return filas[0] || null;
+}
+
+// Solo lectura — el modal de confirmación (frontend) la consulta ANTES
+// de que el admin decida, para mostrarle exactamente qué se pierde, qué
+// se archiva, o si es una restauración.
+app.get(
+  '/api/admin/mi-cuenta/modo-venta/impacto',
+  adminApiLimiter,
+  requireAdminAuth,
+  asyncHandler(async (req, res) => {
+    if (!req.tenant) return res.status(404).json({ error: 'No disponible.' });
+    if (req.adminPerfil !== 'administrador' && req.adminPerfil !== 'super') {
+      return res.status(403).json({ error: 'Tu perfil no tiene acceso a esta opción.' });
+    }
+    const nuevoModoVenta = req.query.nuevoModoVenta;
+    if (!MODOS_VENTA_VALIDOS_ADMIN.includes(nuevoModoVenta)) {
+      return res.status(400).json({ error: 'Giro de negocio inválido.' });
+    }
+    const estadoControl = await obtenerEstadoArchivoGiroControl(req.tenant.slug);
+    const evaluacion = await evaluarImpactoCambioGiro({
+      poolTenant: pool,
+      giroActual: req.tenant.modoVenta,
+      nuevoModoVenta,
+      estadoControl,
+    });
+    res.json(evaluacion);
+  })
+);
+
+// Export descargable de Cuentas por cobrar pendientes — solo tiene
+// sentido llamarlo justo antes de confirmar un cambio que SÍ archiva
+// (ver especificación: un solo export, en ese momento, nunca una vista
+// navegable después).
+app.get(
+  '/api/admin/mi-cuenta/modo-venta/cxc-pendiente.csv',
+  adminApiLimiter,
+  requireAdminAuth,
+  asyncHandler(async (req, res) => {
+    if (!req.tenant) return res.status(404).json({ error: 'No disponible.' });
+    if (req.adminPerfil !== 'administrador' && req.adminPerfil !== 'super') {
+      return res.status(403).json({ error: 'Tu perfil no tiene acceso a esta opción.' });
+    }
+    const csv = await exportarCxcPendienteCSV(pool);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="cuentas-por-cobrar-pendientes.csv"');
+    res.send(csv);
+  })
+);
+
 app.put(
   '/api/admin/mi-cuenta/modo-venta',
   adminApiLimiter,
@@ -5663,15 +5734,44 @@ app.put(
       return res.status(403).json({ error: 'Tu perfil no tiene acceso a esta opción.' });
     }
     const modoVenta = (req.body || {}).modoVenta;
+    const fraseFacturaPendiente = (req.body || {}).fraseFacturaPendiente;
     if (!MODOS_VENTA_VALIDOS_ADMIN.includes(modoVenta)) {
       return res.status(400).json({ error: 'Giro de negocio inválido.' });
     }
+
+    const estadoControl = await obtenerEstadoArchivoGiroControl(req.tenant.slug);
+    let resultadoOrquestacion;
+    try {
+      resultadoOrquestacion = await ejecutarCambioGiroConImpacto({
+        poolTenant: pool,
+        slug: req.tenant.slug,
+        giroActual: req.tenant.modoVenta,
+        nuevoModoVenta: modoVenta,
+        fraseFacturaPendiente,
+        estadoControl,
+      });
+    } catch (err) {
+      if (err instanceof ErrorArchivoGiroPendienteOtroGiro) {
+        return res.status(409).json({ error: err.message, codigo: err.codigo, giroAnterior: err.giroAnterior });
+      }
+      if (err instanceof ErrorFacturasPendientesBloquean) {
+        const pendientes = await listarTicketsPendientes(pool);
+        return res.status(409).json({
+          error: err.message,
+          codigo: err.codigo,
+          ticketsPendientes: err.ticketsPendientes,
+          tickets: pendientes,
+        });
+      }
+      throw err;
+    }
+
     const resultado = await llamarControlInterno('/internal/modo-venta/actualizar', { slug: req.tenant.slug, modoVenta });
     if (!resultado.ok) {
       return res.status(502).json({ error: 'No se pudo actualizar el giro de negocio. Intenta de nuevo.' });
     }
     invalidarCacheTenant(req.tenant.slug);
-    res.json({ ok: true, modoVenta });
+    res.json({ ok: true, modoVenta, resultadoCambioGiro: resultadoOrquestacion });
   })
 );
 
@@ -13896,10 +13996,16 @@ async function iniciar() {
   ejecutarLimpiezaAutomatica();
   // Cierre mensual: se chequea cada hora pero solo actúa día 1 02:00 zona.
   ejecutarCierreMensualAutomatico();
+  // Cambio de giro con archivado (Arquitectura A, punto en curso): aviso
+  // 3 días antes + purga real al año — mismo criterio de "chequear cada
+  // hora, actuar solo cuando el umbral real se cumple" que los 2 jobs de
+  // arriba. Ver backend/utils/cambioGiroArchivo.js.
+  ejecutarPurgaGiroAutomatica();
   // Se repite cada hora; con la retención medida en días, no hace falta
   // una frecuencia mayor, y así se evita sobrecargar la base de datos.
   const intervaloLimpieza = setInterval(ejecutarLimpiezaAutomatica, 60 * 60 * 1000);
   const intervaloCierreMensual = setInterval(ejecutarCierreMensualAutomatico, 60 * 60 * 1000);
+  const intervaloPurgaGiro = setInterval(ejecutarPurgaGiroAutomatica, 60 * 60 * 1000);
 
   // ---------- Apagado ordenado (graceful shutdown) ----------
   // Sin esto, cuando Docker manda SIGTERM para detener o reiniciar el
@@ -13921,6 +14027,7 @@ async function iniciar() {
 
     clearInterval(intervaloLimpieza);
     clearInterval(intervaloCierreMensual);
+    clearInterval(intervaloPurgaGiro);
 
     const cierreForzado = setTimeout(() => {
       console.error('El cierre ordenado tardó demasiado — forzando salida.');

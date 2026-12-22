@@ -269,6 +269,22 @@ const COLUMNAS_NUEVAS = [
     definicion:
       "ENUM('producto','servicio','farmacia','abarrotes','eventos','salon','bebidas') NOT NULL DEFAULT 'producto'",
   },
+  // Cambio de giro con archivado (Arquitectura A, punto en curso): al
+  // confirmar un cambio de `modo_venta` con datos reales, el catálogo/
+  // historial del giro ANTERIOR se archiva (ver `archivado_giro_en` en
+  // productos/ordenes_compra/movimientos_inventario, backend/db.js) en vez
+  // de borrarse de inmediato. Estas 3 columnas viven a nivel TENANT (no
+  // por fila) porque solo puede haber UN lote archivado pendiente de
+  // restaurar a la vez — si el tenant vuelve a elegir exactamente
+  // `giro_anterior_archivado` dentro del año de `giro_archivo_en`, se
+  // restaura; si no, el job de `control/utils/cambioGiroJob.js` purga
+  // definitivamente al cumplirse el año (con aviso 3 días antes, marcado
+  // en `giro_aviso_purga_enviado_en` para no mandarlo dos veces). NULL en
+  // las 3 = no hay nada archivado pendiente (el caso normal, y también el
+  // estado tras una restauración o una purga ya ejecutada).
+  { nombre: 'giro_anterior_archivado', definicion: "ENUM('producto','servicio','farmacia','abarrotes','eventos','salon','bebidas') NULL" },
+  { nombre: 'giro_archivo_en', definicion: 'DATETIME NULL' },
+  { nombre: 'giro_aviso_purga_enviado_en', definicion: 'DATETIME NULL' },
 ];
 
 async function asegurarColumnasCicloVidaTenant(db) {
