@@ -34177,6 +34177,12 @@ del aviso condicional que ya existía para "no se pudo leer el monto del
 XML") justo antes del input de subida — mismo mensaje de fondo que la
 sección 13 de T&C: Clarvo no timbra ni certifica, el admin/contador es
 responsable de subir el comprobante real ya timbrado. Cambio puramente
-de frontend (sin JS nuevo), **local, sin desplegar todavía** — distinto
-del T&C (que SÍ es un dato de BD, publicado de inmediato); este
-requiere un deploy de `frontend` para llegar a producción.
+de frontend (sin JS nuevo). Distinto del T&C (dato de BD, publicado de
+inmediato): este requería un deploy de `frontend` — **hecho el mismo
+día**, deploy chico (solo `frontend`, sin tocar esquema/BD): backup
+fresco de ambas bases antes de tocar código (mismo criterio de
+siempre, aunque el cambio no tocaba BD), `git archive HEAD -- frontend`
+subido y extraído, checksums de `admin.html`/`admin.js`/`admin.css`
+coincidentes exacto, modo mantenimiento durante el rebuild (se
+desactivó solo al recrear `frontend`), stack 1/1 y `clarvo.mx`
+respondiendo 200 en `/login` y `/` al terminar.

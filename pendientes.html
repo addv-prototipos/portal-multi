@@ -1345,8 +1345,8 @@
   </section>
 
   <section>
-    <h2>Cambio de giro con archivado (Arquitectura A) <span class="count">2 pendientes</span></h2>
-    <p class="section-note">Punto 538 (22 dic 2026, desplegado a producción el mismo día) — ver el renglón "v-538" del histórico general para el resumen completo (6 segmentos, 46 suites/856 tests, verificado con clics reales). Esta sección detalla los pendientes aparte que ese punto dejó abiertos, con su propio seguimiento (punto 541) — nunca mezclados con el archivado en sí. La cláusula de deslinde fiscal en T&C ya quedó cerrada y publicada; quedan abiertos el aviso del ZIP (listo en local, falta deploy) y la ubicación del selector de giro.</p>
+    <h2>Cambio de giro con archivado (Arquitectura A) <span class="count">1 pendiente</span></h2>
+    <p class="section-note">Punto 538 (22 dic 2026, desplegado a producción el mismo día) — ver el renglón "v-538" del histórico general para el resumen completo (6 segmentos, 46 suites/856 tests, verificado con clics reales). Esta sección detalla los pendientes aparte que ese punto dejó abiertos, con su propio seguimiento (punto 541) — nunca mezclados con el archivado en sí. La cláusula de deslinde fiscal en T&C y el aviso del ZIP ya quedaron cerrados y desplegados a producción; solo queda abierta la ubicación del selector de giro.</p>
     <div class="table-scroll">
       <table>
         <thead><tr><th>Hecho</th><th>Punto</th><th>Pendiente</th><th>Detalle</th><th>Estado</th></tr></thead>
@@ -1362,8 +1362,8 @@
             <td class="col-check"><input type="checkbox" class="pend-check" data-id="giro-aviso-legal-zip" aria-label="Marcar completado"></td>
             <td class="col-punto">541</td>
             <td class="col-item">Aviso legal al subir el ZIP de factura</td>
-            <td class="col-detalle"><strong>CERRADO en local, 22 dic 2026, pendiente de desplegar.</strong> Banner siempre visible (mismo estilo ya usado en el modal, independiente del aviso condicional de "no se pudo leer el monto") en "Gesti&oacute;n de facturas" &rarr; subir ZIP: recuerda que Clarvo no timbra ni certifica, es responsabilidad de quien sube el archivo que sea el comprobante real ya timbrado. Cambio solo de <code>frontend/admin.html</code> (sin JS nuevo) &mdash; a diferencia del punto de arriba, este s&iacute; necesita un deploy de frontend para llegar a producci&oacute;n. Ver <code>PROJECT_STATE.md</code> punto 541.</td>
-            <td class="col-estado"><span class="pill pill-amber">Local, sin desplegar</span></td>
+            <td class="col-detalle"><strong>CERRADO &mdash; desplegado a producci&oacute;n 22 dic 2026.</strong> Banner siempre visible (mismo estilo ya usado en el modal, independiente del aviso condicional de "no se pudo leer el monto") en "Gesti&oacute;n de facturas" &rarr; subir ZIP: recuerda que Clarvo no timbra ni certifica, es responsabilidad de quien sube el archivo que sea el comprobante real ya timbrado. Cambio solo de <code>frontend/admin.html</code> (sin JS nuevo). Deploy chico (solo frontend, sin tocar esquema/BD): backup fresco, checksums coincidentes, mantenimiento durante el rebuild, stack 1/1 y <code>clarvo.mx</code> respondiendo 200 al terminar. Ver <code>PROJECT_STATE.md</code> punto 541.</td>
+            <td class="col-estado"><span class="pill pill-green">Completado &mdash; desplegado a producci&oacute;n (22 dic 2026)</span></td>
           </tr>
           <tr data-app="admin" data-id="giro-ubicacion-selector">
             <td class="col-check"><input type="checkbox" class="pend-check" data-id="giro-ubicacion-selector" aria-label="Marcar completado"></td>
