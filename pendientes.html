@@ -1338,19 +1338,12 @@
   </section>
 
   <section>
-    <h2>Cambio de giro con archivado (Arquitectura A) <span class="count">3 pendientes</span></h2>
-    <p class="section-note">Punto 538 (22 dic 2026) — extiende el cambio de giro de "Registrar venta" (punto en curso previo) para que, con datos reales de por medio, el giro anterior se archive (1 año, restaurable) en vez de convivir con el nuevo. 6 segmentos (esquema+job, borrado definitivo, bloqueante de facturas, archivado+restauración+CxC, orquestador+modal) implementados y verificados con clics reales contra Docker/MySQL/Garage — <strong>100% local, nada desplegado a producción</strong>, requiere confirmación explícita nueva antes de subir a <code>clarvo.mx</code>.</p>
+    <h2>Cambio de giro con archivado (Arquitectura A) <span class="count">2 pendientes</span></h2>
+    <p class="section-note">Punto 538 (22 dic 2026) — ver el renglón "v-538" del histórico general para el resumen completo (6 segmentos, 46 suites/856 tests, verificado con clics reales, pendiente de desplegar). Esta sección solo detalla los 2 pendientes aparte que ese punto dejó abiertos, con su propio seguimiento — nunca mezclados con el archivado en sí.</p>
     <div class="table-scroll">
       <table>
         <thead><tr><th>Hecho</th><th>Punto</th><th>Pendiente</th><th>Detalle</th><th>Estado</th></tr></thead>
         <tbody>
-          <tr data-app="admin" data-id="giro-archivado-deploy">
-            <td class="col-check"><input type="checkbox" class="pend-check" data-id="giro-archivado-deploy" aria-label="Marcar completado"></td>
-            <td class="col-punto">538</td>
-            <td class="col-item">Desplegar "Cambio de giro con archivado" a producción</td>
-            <td class="col-detalle">46 suites/856 tests unitarios verdes + verificación funcional real completa (seed de datos reales en Docker, flujo completo con clics reales en el modal: impacto, bloqueante de facturas, doble fricción, restauración). Mismo criterio que Pedidos/CRM: nada sube sin confirmación explícita nueva del usuario.</td>
-            <td class="col-estado"><span class="pill pill-blue">Implementado y probado local — falta desplegar (requiere confirmación explícita)</span></td>
-          </tr>
           <tr data-app="admin" data-id="giro-aviso-legal-factura">
             <td class="col-check"><input type="checkbox" class="pend-check" data-id="giro-aviso-legal-factura" aria-label="Marcar completado"></td>
             <td class="col-punto">538</td>

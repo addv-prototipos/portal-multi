@@ -33964,6 +33964,21 @@ entregar el texto — ese sistema no tiene estado de "borrador", publica
 en cuanto se guarda); y la ubicación nueva del selector de giro (5
 propuestas en Artifact, sin elegir todavía).
 
+**Cierre (22 dic 2026)**: commits reales —
+`80ff777` (docs: `PROJECT_STATE.md`/`CLAUDE.md`/`pendientes.html`) y
+`a814350` (código: los 5 módulos `backend/utils/cambioGiro*.js` + sus 5
+suites de pruebas + los cambios en `backend/db.js`, `backend/server.js`,
+`control/scripts/ensureSchema.js`, `frontend/admin.{css,html,js}`), ambos
+ya en `origin/main` (pusheados por una sesión paralela que trabajó el
+mismo working tree — ver gotcha de coexistencia en `CLAUDE.md`).
+`pendientes.html` quedó consolidado: el resumen completo vive en el
+renglón `v-538` del histórico general (agregado por esa misma sesión
+paralela); la sección dedicada "Cambio de giro con archivado" que esta
+sesión había creado se recortó a solo los 2 pendientes aparte (aviso
+legal de factura/T&C, ubicación del selector) para no duplicar el
+resumen — evita 2 fuentes de verdad sobre el mismo punto en el mismo
+archivo.
+
 ## Punto 539 — Auto-guardar "Correo de quien va a facturar" al dar Enter + bug real de fondo descubierto (22 dic 2026, CERRADO, local, sin desplegar)
 
 **Disparador**: el usuario reportó que el campo "Correo de quien va a
