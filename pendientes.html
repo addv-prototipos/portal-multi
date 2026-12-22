@@ -1323,6 +1323,39 @@
     </div>
   </section>
 
+  <section>
+    <h2>Cambio de giro con archivado (Arquitectura A) <span class="count">3 pendientes</span></h2>
+    <p class="section-note">Punto 538 (22 dic 2026) — extiende el cambio de giro de "Registrar venta" (punto en curso previo) para que, con datos reales de por medio, el giro anterior se archive (1 año, restaurable) en vez de convivir con el nuevo. 6 segmentos (esquema+job, borrado definitivo, bloqueante de facturas, archivado+restauración+CxC, orquestador+modal) implementados y verificados con clics reales contra Docker/MySQL/Garage — <strong>100% local, nada desplegado a producción</strong>, requiere confirmación explícita nueva antes de subir a <code>clarvo.mx</code>.</p>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Hecho</th><th>Punto</th><th>Pendiente</th><th>Detalle</th><th>Estado</th></tr></thead>
+        <tbody>
+          <tr data-app="admin" data-id="giro-archivado-deploy">
+            <td class="col-check"><input type="checkbox" class="pend-check" data-id="giro-archivado-deploy" aria-label="Marcar completado"></td>
+            <td class="col-punto">538</td>
+            <td class="col-item">Desplegar "Cambio de giro con archivado" a producción</td>
+            <td class="col-detalle">46 suites/856 tests unitarios verdes + verificación funcional real completa (seed de datos reales en Docker, flujo completo con clics reales en el modal: impacto, bloqueante de facturas, doble fricción, restauración). Mismo criterio que Pedidos/CRM: nada sube sin confirmación explícita nueva del usuario.</td>
+            <td class="col-estado"><span class="pill pill-blue">Implementado y probado local — falta desplegar (requiere confirmación explícita)</span></td>
+          </tr>
+          <tr data-app="admin" data-id="giro-aviso-legal-factura">
+            <td class="col-check"><input type="checkbox" class="pend-check" data-id="giro-aviso-legal-factura" aria-label="Marcar completado"></td>
+            <td class="col-punto">538</td>
+            <td class="col-item">Aviso legal de facturación (ZIP) + borrador de cláusula de deslinde fiscal</td>
+            <td class="col-detalle">Pieza aparte, menor alcance, detectada en el mismo análisis: Clarvo no timbra, solo gestiona — falta el mensaje emergente al subir el ZIP de factura, y el texto de deslinde fiscal para que el usuario lo publique manualmente vía <code>/control</code> (T&C ya tiene su propio sistema de versiones, sin estado de "borrador" — opción b elegida por el usuario: no tocar ese código, solo entregar el texto).</td>
+            <td class="col-estado"><span class="pill pill-gray">Sin empezar</span></td>
+          </tr>
+          <tr data-app="admin" data-id="giro-ubicacion-selector">
+            <td class="col-check"><input type="checkbox" class="pend-check" data-id="giro-ubicacion-selector" aria-label="Marcar completado"></td>
+            <td class="col-punto">538</td>
+            <td class="col-item">Elegir ubicación del selector de giro (sigue solo en el asistente de soporte)</td>
+            <td class="col-detalle">Artifact con 5 propuestas de ubicación ya presentado (Configuraciones / Mi Cuenta / inline en "Registrar venta" / banner en Inicio / banner espejo en Inventarios) — el usuario todavía no elige cuál(es). Prompt de implementación aparte, no mezclado con el archivado.</td>
+            <td class="col-estado"><span class="pill pill-gray">Falta decisión del usuario</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
   </div><!-- /tab-listado -->
 
   <div id="tab-mapa" class="tab-panel" role="tabpanel" aria-labelledby="tab-mapa-btn">

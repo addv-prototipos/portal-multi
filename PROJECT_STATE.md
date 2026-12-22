@@ -33874,3 +33874,92 @@ salón), antes de que escriban nada.
 vacío, misma arquitectura de "única forma de agregar línea") — queda
 como mejora futura con aprobación explícita, no se extendió aquí porque
 el pedido fue específico a "Registrar venta".
+
+## Punto 538 — Cambio de giro con archivado (Arquitectura A, 22 dic 2026, CERRADO, local, sin desplegar)
+
+**Disparador**: extiende el cambio de giro de "Registrar venta" (ya en
+producción, ver puntos previos de Arquitectura A) — hoy cambiar el giro
+solo afecta UI/validación hacia adelante, sin tocar ningún dato. El
+usuario pidió que, con datos reales de por medio, el giro anterior se
+archive bajo la filosofía "empieza de cero" en vez de convivir con el
+nuevo.
+
+**Proceso**: varias rondas de análisis con el usuario (protocolo
+addv-web-app completo: analizar → revisar impacto → criticar/mejorar →
+propuesta visual → segmentar → confirmar cada segmento → implementar →
+probar) antes de escribir una sola línea. Especificación cerrada cubre:
+qué se borra definitivo sin respaldo (pedidos/cotizaciones, promociones
+activas, notificaciones del cliente reemplazadas por un aviso genérico,
+fotos de producto en Garage), qué se archiva 1 año con restauración (si
+se regresa al MISMO giro dentro de esa ventana — sin las imágenes, esas
+se borran siempre de inmediato), el caso bloqueante de solicitudes de
+factura pendientes (frase de override "estoy de acuerdo en borrarlo"),
+el export de Cuentas por cobrar pendientes antes de perderlas, y fuera
+de alcance confirmado: Gastos (no son giro-específicos), gating por
+plan, multi-sucursal con giros distintos, ubicación nueva del selector
+(aparte).
+
+**6 segmentos implementados, cada uno con confirmación explícita antes
+de avanzar al siguiente**, 46 suites/856 tests unitarios verdes +
+verificación funcional real contra Docker/MySQL/Garage en cada uno (no
+solo mocks):
+
+- **(a) Esquema + job** (`backend/db.js`, `control/scripts/ensureSchema.js`,
+  `backend/utils/cambioGiroArchivo.js`): columna `archivado_giro_en`
+  (productos/ordenes_compra/movimientos_inventario) — estado DISTINTO
+  del archivado mensual (`archivado_en`/periodo_archivado, punto 158,
+  **colisión de nombre real encontrada y evitada** antes de implementar)
+  y del soft-delete manual (`activo=0`). 3 columnas nuevas en
+  `control_tenants.tenants` (`giro_anterior_archivado`/
+  `giro_archivo_en`/`giro_aviso_purga_enviado_en`). Job dentro de
+  `backend/` (no `control/` — mismo patrón que
+  `ejecutarLimpiezaAutomatica()`/`ejecutarCierreMensualAutomatico()`):
+  aviso 3 días antes + purga real al año.
+- **(b) Borrado definitivo** (`backend/utils/cambioGiroLimpieza.js`):
+  "Promociones" **no tiene tabla propia** — son filas de
+  `notificaciones_cliente` con `tipo='promocion'` (hallazgo real). Nuevo
+  valor de ENUM `aviso_general` (patrón `MODIFY COLUMN`, punto 502) para
+  el aviso de reemplazo. Fotos: `calcularBytesPrefijo`/`eliminarPrefijo`
+  sobre todo el prefijo `<slug>/productos` de un jalón + descuento real
+  de `disco_bytes_usados_cache`.
+- **(c) Caso bloqueante de facturas** (`backend/utils/cambioGiroFactura.js`):
+  **corrección real sobre el plan original** — "solicitudes de factura
+  pendientes" NO vive en `control_tenants` (eso es Clarvo facturándole
+  la SUSCRIPCIÓN al tenant, sin relación con su giro) sino en la tabla
+  `tickets` de cada tenant (`estatus <> 'listo'`, ligada a
+  `orden_compra_id`) — más simple de lo planeado, misma BD, sin llamada
+  entre servicios.
+- **(d) Archivado + restauración + CxC** (`backend/utils/cambioGiroArchivado.js`):
+  `marcarArchivadoGiro()`/`restaurarArchivadoGiro()` + candado
+  `ErrorArchivoGiroYaPendiente` (decisión explícita del usuario: rechazar
+  un segundo swap mientras haya un archivo sin resolver, nunca adivinar
+  cómo apilar 2 generaciones). Export CSV de CxC pendiente con BOM real.
+- **(e) Orquestador + modal** (`backend/utils/cambioGiroOrquestador.js`,
+  endpoints `GET .../modo-venta/impacto`, `GET .../modo-venta/cxc-pendiente.csv`,
+  `PUT .../modo-venta` reescrito; modal nuevo en `admin.html`/`admin.js`/
+  `admin.css`, reusa el patrón de doble fricción de cancelación de
+  suscripción). **Bug real encontrado en prueba funcional, corregido**:
+  el candado de "ya hay un archivo pendiente" nunca se evaluaba si el
+  catálogo activo estaba en 0 (el estado NORMAL justo después de
+  archivar) — el orden del check se invirtió (archivo pendiente se
+  revisa ANTES que "hay datos reales"), con test de regresión dedicado.
+  **Segundo gap encontrado en vivo**: el aviso de CxC pendiente en el
+  modal nunca tenía de dónde leer el conteo — se agregó
+  `contarCxcPendiente()` a mitad de la verificación visual.
+
+**Verificado con clics reales en el navegador** (tenant `t1`, no solo
+curl): login real → chip "Salón de belleza" en el asistente de soporte →
+modal de impacto con aviso real de CxC → paso bloqueante de facturas →
+frase de override → doble fricción (palabra + código tecleados reales)
+→ confirmar → verificado en MySQL real: `modo_venta` cambiado, ticket
+borrado, producto/venta archivados, `control_tenants` actualizado.
+Restaurado de vuelta al giro anterior vía la misma UI y confirmado en BD
+real. Todos los datos de prueba limpiados al cierre, `t1` quedó igual
+que antes de empezar.
+
+**Fuera de este punto, pendientes aparte** (ver `pendientes.html`):
+aviso legal del ZIP de factura + texto de deslinde fiscal para T&C
+(opción b elegida: no tocar el código de `terminosCondiciones.js`, solo
+entregar el texto — ese sistema no tiene estado de "borrador", publica
+en cuanto se guarda); y la ubicación nueva del selector de giro (5
+propuestas en Artifact, sin elegir todavía).

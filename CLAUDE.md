@@ -223,6 +223,38 @@ usado en todo este repo hasta hoy) cuenta como prueba de
 
 ## Gotchas operativos recurrentes (leer antes de tocar Docker/nginx/CSP/tests)
 
+- **"Solicitud de factura" tiene DOS significados completamente distintos
+  en este proyecto — no asumir cuál es sin verificar el contexto real**
+  (punto 538, 22 dic 2026, corrección real a mitad de implementación):
+  (1) `control_tenants.tenant_solicitudes_factura`
+  (`control/utils/facturacionGestion.js`) es Clarvo facturándole la
+  SUSCRIPCIÓN al tenant — cross-tenant, vive en `control/`, sin ninguna
+  relación con el giro ni las ventas del tenant. (2) la tabla `tickets`
+  de CADA base `tenant_*` (`backend/db.js`, `estatus`, ligada a
+  `orden_compra_id`) es el cliente FINAL del tenant pidiendo su propio
+  CFDI por una compra real — vive en `backend/`, misma BD que las
+  ventas. Una sesión anterior de este mismo punto conflactó las dos en
+  la Fase 0 de análisis (asumió la (1) cuando el caso real necesitaba la
+  (2)) — se detectó releyendo el código real antes de implementar, no
+  después. Antes de tocar "solicitud de factura" en cualquier contexto
+  nuevo, confirmar primero CUÁL de las dos con un grep real
+  (`grep -rn tenant_solicitudes_factura` vs `grep -rn "FROM tickets"`),
+  nunca asumir por el nombre.
+- **Un candado de "ya hay algo pendiente sin resolver" que depende de
+  "¿hay datos activos?" se vuelve invisible en cuanto esos datos se
+  archivan/borran — el propio archivado deja la condición en cero**
+  (punto 538, bug real encontrado en prueba funcional, no en unitarias):
+  el cambio de giro con archivado revisaba primero si el tenant "tenía
+  datos reales" (filas sin archivar) antes de revisar si ya había un
+  archivo de un swap anterior pendiente de restaurar — justo DESPUÉS de
+  archivar, el catálogo activo queda en 0 por diseño ("empieza de
+  cero"), así que ese candado nunca se volvía a evaluar y se podía
+  seguir cambiando de giro libremente con el archivo anterior abandonado
+  sin resolver. Fix: el check de "¿hay algo pendiente de otro
+  swap/operación?" va SIEMPRE antes que cualquier check de "¿hay datos
+  activos ahora mismo?" — el primero importa sin importar el segundo.
+  Mismo bug-shape aplicable a cualquier candado futuro de "una operación
+  a la vez" cuya propia ejecución vacíe la condición que lo dispara.
 - **`control_tenants.tenants.es_demo` (punto 530, "Cuenta de
   demostración" de `/control`) NO es un flag de gobierno de
   funcionalidades — no le aplica el patrón de "4 sitios" de un flag de
