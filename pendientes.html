@@ -528,6 +528,13 @@
             <td class="col-detalle"><strong>CERRADO en local, 22 dic 2026, pendiente de autorizaci&oacute;n para desplegar.</strong> Con Inventarios activo, el buscador de producto es la &Uacute;NICA forma de agregar una l&iacute;nea a la venta (el bloque manual desaparece) &mdash; un cat&aacute;logo en cero dejaba al admin sin ninguna salida, sin ning&uacute;n aviso. Propuesto v&iacute;a Artifact (4 opciones), el usuario eligi&oacute; un banner proactivo que reemplaza el buscador en cuanto se abre "Registrar venta", reusando el componente visual <code>.aviso-cuota</code> ya existente. Endpoint nuevo <code>GET /api/admin/inventarios/catalogo/vacio</code> (mismos candados que <code>/productos/buscar</code>). Mensaje distinto por perfil: <code>ventas</code> ve "pide a un administrador..." (no tiene acceso a Inventarios); <code>administrador</code>/<code>inventario</code> ven un CTA real que navega y abre "Nuevo producto". Probado con clics reales en Docker (tenant <code>panes</code>, cat&aacute;logo en 0 &rarr; banner; producto insertado &rarr; banner desaparece, buscador normal). Ver <code>PROJECT_STATE.md</code> punto 537.</td>
             <td class="col-estado"><span class="pill pill-amber">Local, sin desplegar</span></td>
           </tr>
+          <tr data-app="admin" data-id="v-539">
+            <td class="col-check"><input type="checkbox" class="pend-check" data-id="v-539" aria-label="Marcar completado"></td>
+            <td class="col-punto">539</td>
+            <td class="col-item">Auto-guardar "Correo de quien va a facturar" al dar Enter + bug real de fondo</td>
+            <td class="col-detalle"><strong>CERRADO en local, 22 dic 2026, pendiente de autorizaci&oacute;n para desplegar.</strong> El campo ya autoguardaba al perder el foco, pero investigando con clics reales se encontr&oacute; que en realidad <strong>nunca guardaba</strong> para cualquier tenant sin conexi&oacute;n SMTP propia (el caso normal, usando el correo default de Clarvo) &mdash; <code>PUT /api/admin/config/smtp</code> exige host/usuario de conexi&oacute;n v&aacute;lidos siempre, y fallaba en silencio. Fix real: endpoint propio <code>PUT /api/admin/config/smtp/correo-contador</code> que guarda solo ese destinatario, sin pedir conexi&oacute;n. Enter ahora tambi&eacute;n guarda (antes solo el blur), con ani&shy;llo verde + check flotante en el campo (opci&oacute;n elegida v&iacute;a Artifact). Verificado con Chrome DevTools MCP real (petici&oacute;n PUT 200, valor persistido en BD, mensaje de error visible con correo inv&aacute;lido). Ver <code>PROJECT_STATE.md</code> punto 539.</td>
+            <td class="col-estado"><span class="pill pill-amber">Local, sin desplegar</span></td>
+          </tr>
         </tbody>
       </table>
     </div>

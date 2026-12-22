@@ -3384,8 +3384,12 @@
                     <span class="field-mark optional">(opcional)</span>
                     <button type="button" class="campo-ayuda" id="tooltip-correo-contador" aria-label="Más información sobre este campo" data-tooltip="Este correo debe ser el de su contador: la persona encargada de generar la factura. Se le avisa automáticamente cada vez que un cliente sube un ticket nuevo para facturar."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Ayuda</button>
                   </label>
-                  <input type="email" id="smtp-correo-contador" placeholder="contador@ejemplo.com" autocomplete="off" />
-                  <p class="field-hint">Recibe un correo automático cada vez que se sube un ticket nuevo. Si lo dejas vacío, te lo notificamos a ti con un aviso emergente al iniciar sesión. No interviene en la conexión SMTP.</p>
+                  <div class="input-check-wrap">
+                    <input type="email" id="smtp-correo-contador" placeholder="contador@ejemplo.com" autocomplete="off" />
+                    <span class="input-check-floating" id="smtp-correo-contador-check" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 12l5 5L20 6" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                  </div>
+                  <p class="field-hint">Recibe un correo automático cada vez que se sube un ticket nuevo. Si lo dejas vacío, te lo notificamos a ti con un aviso emergente al iniciar sesión. No interviene en la conexión SMTP. Presiona Enter para guardar.</p>
+                  <p class="field-error" id="error-smtp-correo-contador" role="alert"></p>
                 </div>
               </div>
             </div>

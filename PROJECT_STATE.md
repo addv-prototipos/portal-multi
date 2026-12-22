@@ -33963,3 +33963,73 @@ aviso legal del ZIP de factura + texto de deslinde fiscal para T&C
 entregar el texto — ese sistema no tiene estado de "borrador", publica
 en cuanto se guarda); y la ubicación nueva del selector de giro (5
 propuestas en Artifact, sin elegir todavía).
+
+## Punto 539 — Auto-guardar "Correo de quien va a facturar" al dar Enter + bug real de fondo descubierto (22 dic 2026, CERRADO, local, sin desplegar)
+
+**Disparador**: el usuario reportó que el campo "Correo de quien va a
+facturar" (Configuraciones → Correo electrónico (SMTP) → Notificaciones)
+no tenía forma de guardar — pidió que Enter lo autoguardara. Propuesto
+vía Artifact (4 opciones de feedback visual), eligió **opción 2: anillo
+verde + check flotante dentro del propio input**.
+
+**Investigación que cambió el alcance real**: el campo YA auto-guardaba
+en `'change'` (blur) desde antes — compartía el mismo arreglo de
+autoguardado que host/usuario/password de la conexión SMTP. El problema
+real no era solo "falta Enter": al probar con clics reales (Chrome
+DevTools MCP, tenant `panes`, el mismo estado que el usuario tiene — SIN
+conexión SMTP propia, usando el correo default de la plataforma),
+**ninguna petición llegaba al backend, ni con blur ni con Enter**.
+Causa raíz: `PUT /api/admin/config/smtp` exige `host`/`usuario` de
+conexión válidos siempre (400 si faltan) — con esos campos vacíos (el
+estado normal de cualquier tenant que use el default de Clarvo), el
+autoguardado de "Correo de quien va a facturar" fallaba la validación en
+silencio (el modo `'autosave'` nunca mostraba el error). El usuario
+confirmó el malentendido conceptual: este campo es el **destinatario**
+de notificaciones, no una credencial de **conexión** — nunca debería
+depender de tener SMTP propio configurado.
+
+**Fix implementado** (con aprobación explícita del usuario tras
+preguntarle, vía `AskUserQuestion`, cómo resolverlo):
+- **Backend**: `setCorreoContador(valor)` nueva en
+  `backend/utils/email.js` — actualiza SOLO `correo_contador` en el JSON
+  de `configuracion`, sin tocar `ultima_verificacion_en` (eso describe la
+  conexión, que aquí no cambia). Endpoint nuevo
+  `PUT /api/admin/config/smtp/correo-contador` (`backend/server.js`,
+  mismos candados de auth que el PUT genérico, pero SIN exigir
+  host/usuario) — valida solo formato de email si no viene vacío.
+- **Frontend**: "Correo de quien va a facturar" sale del arreglo
+  genérico de autoguardado de Conexión — guardado propio
+  (`guardarCorreoContadorSolo()`) contra el endpoint nuevo, disparado por
+  `'change'` (blur, como siempre) Y por Enter (`keydown` → `blur()`,
+  reusa el mismo `'change'` — el input no vive dentro de un `<form>`, así
+  que Enter no hacía nada por sí solo). Éxito: anillo verde + check
+  flotante dentro del campo (clases `.is-guardado`/`.input-check-floating.is-visible`,
+  1.5s). Error (formato inválido o fallo de red): mensaje rojo bajo el
+  campo (`<p class="field-error" id="error-smtp-correo-contador">`),
+  reusa el fix global de `.modal p.field-error` ya aplicado en el sitio.
+  El botón "Guardar plantilla" (modo `'boton'`, guarda todo junto a
+  propósito) sigue mandando `correo_contador` como parte del payload
+  completo — sin cambios ahí.
+
+**Verificado con clics reales** (Chrome DevTools MCP, no la extensión —
+el `fill()`/`type` sintético de la extensión no marca el valor como
+"dirty" para el `'change'` nativo del navegador, así que el bug original
+solo se reprodujo/confirmó con CDP real):
+- Camino feliz: petición real `PUT .../config/smtp/correo-contador` →
+  200, valor persistido en `tenant_panes.configuracion` confirmado por
+  SQL directo, `host`/`usuario` siguieron vacíos (sin tocar), anillo
+  verde + check visibles.
+- Camino de error: "no-es-correo" → mensaje rojo, **cero petición de
+  red** (la validación local lo bloqueó antes).
+- Dato de prueba limpiado de la BD al terminar (tenant real, sin
+  residuos).
+
+**Gotcha nuevo de esta sesión**: `el.value = x` por JS + `dispatchEvent('input')`
+NO marca el "dirty value flag" interno del navegador — `blur()`
+posterior nunca dispara `'change'` nativo. Tampoco sirvió el click/type
+sintético de la extensión `claude-in-chrome` (mismo gotcha ya conocido:
+no deja foco real). La única vía que sí reprodujo el comportamiento real
+de un usuario tecleando fue Chrome DevTools MCP (`fill()` + `press_key`).
+Si una sesión futura necesita probar un autoguardado por blur/change de
+este tipo, usar Chrome DevTools MCP, no `javascript_tool` con
+`.value =` ni clicks sintéticos de la extensión.

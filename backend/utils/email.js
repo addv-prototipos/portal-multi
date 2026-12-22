@@ -109,6 +109,24 @@ async function setConfigSmtp(cambios) {
   return nuevo;
 }
 
+// "Correo de quien va a facturar": a diferencia de host/usuario/password
+// (credenciales de CONEXIÓN, para ENVIAR correo), este es solo el
+// DESTINATARIO fijo de la notificación de "nuevo ticket para facturar" —
+// nunca depende de tener una conexión SMTP propia configurada, así que
+// se guarda aparte, sin pasar por setConfigSmtp() (que exige host/usuario
+// válidos vía el PUT genérico) ni resetear `ultima_verificacion_en` (eso
+// describe la conexión, que aquí no cambia).
+async function setCorreoContador(valor) {
+  const actual = (await getConfigSmtp()) || { ...DEFAULTS_SMTP };
+  const nuevo = { ...actual, correo_contador: valor };
+  await pool.query(
+    `INSERT INTO configuracion (clave, valor) VALUES (?, ?)
+     ON DUPLICATE KEY UPDATE valor = VALUES(valor)`,
+    [CLAVE_SMTP, JSON.stringify(nuevo)]
+  );
+  return nuevo;
+}
+
 // Borra la conexión propia (host/puerto/seguridad/usuario/password/
 // remitente) para que este tenant/sitio vuelva a usar el default de la
 // plataforma — "Volver al correo predeterminado de Clarvo" en el
@@ -343,4 +361,5 @@ module.exports = {
   marcarSmtpVerificado,
   verificarConexionSmtp,
   limpiarConexionSmtp,
+  setCorreoContador,
 };

@@ -117,6 +117,7 @@ const {
   marcarSmtpVerificado,
   verificarConexionSmtp,
   limpiarConexionSmtp,
+  setCorreoContador,
 } = require('./utils/email');
 const {
   ejecutarLimpiezaParaTodos,
@@ -4466,6 +4467,26 @@ app.put(
       cuerpo_venta: cuerpoVenta,
     });
     res.json(await configSmtpParaMostrar(nuevo));
+  })
+);
+
+// "Correo de quien va a facturar" (destinatario de "nuevo ticket para
+// facturar") es un destinatario fijo, no una credencial de CONEXIÓN —
+// a diferencia del PUT de arriba, nunca exige host/usuario/puerto
+// válidos, así que guarda sin importar si el tenant usa su propia
+// conexión SMTP o el default de la plataforma.
+app.put(
+  '/api/admin/config/smtp/correo-contador',
+  adminApiLimiter,
+  requireAdminAuth,
+  requireAdminArea(),
+  asyncHandler(async (req, res) => {
+    const correoContador = sanitizeText((req.body || {}).correo_contador, 200).toLowerCase();
+    if (correoContador && !isValidEmail(correoContador)) {
+      return res.status(400).json({ error: 'El correo de quien va a facturar no es válido.' });
+    }
+    await setCorreoContador(correoContador);
+    res.json({ correo_contador: correoContador });
   })
 );
 

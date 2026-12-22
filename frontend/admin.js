@@ -100,6 +100,8 @@
     smtpNombreRemitente: document.getElementById('smtp-nombre-remitente'),
     smtpCorreoRemitente: document.getElementById('smtp-correo-remitente'),
     smtpCorreoContador: document.getElementById('smtp-correo-contador'),
+    smtpCorreoContadorCheck: document.getElementById('smtp-correo-contador-check'),
+    errorSmtpCorreoContador: document.getElementById('error-smtp-correo-contador'),
     // Franja "Verificar conexión ahora" (restyle "confGlo")
     smtpVerificarTexto: document.getElementById('smtp-verificar-texto'),
     btnVerificarSmtp: document.getElementById('btn-verificar-smtp'),
@@ -7773,12 +7775,34 @@
     }
   }
 
+  // Anillo verde + check flotante DENTRO del campo "Correo de quien va a
+  // facturar" — vive en su propia subsección "Notificaciones", lejos del
+  // tag de "Conexión" (#smtp-autosave-tag), así que su confirmación de
+  // guardado se pinta en el propio input en vez de en un tag ajeno.
+  let smtpCorreoContadorCheckTimer = null;
+  function mostrarGuardadoCorreoContador() {
+    if (!els.smtpCorreoContador || !els.smtpCorreoContadorCheck) return;
+    clearTimeout(smtpCorreoContadorCheckTimer);
+    els.smtpCorreoContador.classList.add('is-guardado');
+    els.smtpCorreoContadorCheck.classList.add('is-visible');
+    smtpCorreoContadorCheckTimer = setTimeout(() => {
+      els.smtpCorreoContador.classList.remove('is-guardado');
+      els.smtpCorreoContadorCheck.classList.remove('is-visible');
+    }, 1500);
+  }
+
   // Único punto que llama a PUT /admin/config/smtp — el endpoint no admite
   // guardado parcial (siempre espera los 13 campos, conexión + 5
   // plantillas juntos: ver PROJECT_STATE.md, análisis SMTP acordeón), así
   // que tanto el botón "Guardar plantilla" (modo 'boton') como el
   // autoguardado de "Correo electrónico (SMTP)" (modo 'autosave') mandan
   // siempre la foto completa del formulario — nunca un campo aislado.
+  // "Correo de quien va a facturar" NO pasa por aquí para su propio
+  // autoguardado (ver guardarCorreoContadorSolo más abajo) — este PUT
+  // exige host/usuario de CONEXIÓN válidos, y ese campo es solo un
+  // destinatario de notificación, nunca debe depender de tener SMTP
+  // propio configurado. Sigue viajando aquí también porque "Guardar
+  // plantilla" (modo 'boton') guarda todo junto a propósito.
   async function guardarConfigSmtpCompleta(modo) {
     const authHeader = getAuthHeader();
     if (!authHeader) {
@@ -7861,12 +7885,15 @@
 
   els.btnGuardarSmtp.addEventListener('click', () => guardarConfigSmtpCompleta('boton'));
 
-  // Autoguardado de "Correo electrónico (SMTP)": dispara en 'change' (blur
-  // con valor distinto, o selección nueva en el <select>), nunca por
-  // tecla — solo intenta guardar si los campos obligatorios ya son
-  // válidos (mismo validarCamposSmtp de arriba), así nunca manda al
-  // backend algo que sabemos que va a rechazar.
-  [els.smtpHost, els.smtpPuerto, els.smtpSeguridad, els.smtpUsuario, els.smtpPassword, els.smtpNombreRemitente, els.smtpCorreoRemitente, els.smtpCorreoContador].forEach((campo) => {
+  // Autoguardado de "Correo electrónico (SMTP)" (conexión real): dispara
+  // en 'change' (blur con valor distinto, o selección nueva en el
+  // <select>), nunca por tecla — solo intenta guardar si los campos
+  // obligatorios ya son válidos (mismo validarCamposSmtp de arriba), así
+  // nunca manda al backend algo que sabemos que va a rechazar.
+  // "Correo de quien va a facturar" queda FUERA de este arreglo a
+  // propósito — tiene su propio guardado más abajo, sin depender de
+  // host/usuario de conexión (ver guardarCorreoContadorSolo).
+  [els.smtpHost, els.smtpPuerto, els.smtpSeguridad, els.smtpUsuario, els.smtpPassword, els.smtpNombreRemitente, els.smtpCorreoRemitente].forEach((campo) => {
     if (!campo) return;
     campo.addEventListener('change', () => {
       const errorValidacion = validarCamposSmtp({
@@ -7879,6 +7906,49 @@
       guardarConfigSmtpCompleta('autosave');
     });
   });
+
+  // "Correo de quien va a facturar": guardado propio, independiente de la
+  // conexión SMTP — PUT /admin/config/smtp/correo-contador nunca exige
+  // host/usuario, a diferencia de PUT /admin/config/smtp (ver el PUT
+  // genérico de arriba). Dispara en 'change' (blur) de siempre, y también
+  // en Enter — este input no vive dentro de un <form>, así que Enter no
+  // hace nada por sí solo; `blur()` reusa el mismo 'change'.
+  async function guardarCorreoContadorSolo() {
+    const authHeader = getAuthHeader();
+    if (!authHeader) {
+      showLogin();
+      return;
+    }
+    const valor = els.smtpCorreoContador.value.trim();
+    if (valor && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(valor)) {
+      if (els.errorSmtpCorreoContador) els.errorSmtpCorreoContador.textContent = 'El correo de quien va a facturar no es válido.';
+      return;
+    }
+    if (els.errorSmtpCorreoContador) els.errorSmtpCorreoContador.textContent = '';
+    try {
+      const res = await fetch(`${API_BASE}/admin/config/smtp/correo-contador`, {
+        method: 'PUT',
+        headers: { Authorization: authHeader, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ correo_contador: valor }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (els.errorSmtpCorreoContador) els.errorSmtpCorreoContador.textContent = data.error || 'No se pudo guardar.';
+        return;
+      }
+      mostrarGuardadoCorreoContador();
+    } catch (err) {
+      if (els.errorSmtpCorreoContador) els.errorSmtpCorreoContador.textContent = 'No se pudo conectar con el servidor.';
+    }
+  }
+  if (els.smtpCorreoContador) {
+    els.smtpCorreoContador.addEventListener('change', guardarCorreoContadorSolo);
+    els.smtpCorreoContador.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      els.smtpCorreoContador.blur();
+    });
+  }
 
   function setEnviarPruebaLoading(cargando) {
     els.btnEnviarPruebaSmtp.disabled = cargando;

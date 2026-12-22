@@ -4527,6 +4527,30 @@
 .smtp-autosave-tag.is-error { opacity: 1; background: var(--color-warn-soft); color: var(--color-warn); }
 @media (prefers-reduced-motion: reduce) { .smtp-autosave-tag { transition: none; } }
 
+/* "Correo de quien va a facturar": autoguarda en Enter (además del blur
+   de siempre) — el feedback vive EN el propio campo (anillo verde +
+   check flotante), no en un tag aparte, porque este input vive en su
+   propia subsección "Notificaciones", lejos del tag de "Conexión"
+   (#smtp-autosave-tag) que de otro modo sería la única confirmación. */
+.input-check-wrap { position: relative; }
+.input-check-wrap input { padding-right: 34px; transition: border-color 0.2s ease, box-shadow 0.2s ease; }
+.input-check-wrap input.is-guardado { border-color: #146C43; box-shadow: 0 0 0 3px rgba(20, 108, 67, 0.12); }
+.input-check-floating {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #146C43;
+  display: flex;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  pointer-events: none;
+}
+.input-check-floating.is-visible { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .input-check-wrap input, .input-check-floating { transition: none; }
+}
+
 /* Selector de plantilla (punto 214) — pills que envuelven en varias
    líneas si no caben (5 etiquetas, algunas largas), a diferencia de
    .view-toggle (pensado para 2 opciones fijas en una sola fila). */
