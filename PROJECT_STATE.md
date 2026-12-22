@@ -34115,3 +34115,68 @@ de siempre, doblar la primera barra (`//opt/clarvo/...`).
 (idempotente, sin pérdida de datos). Ningún dato de prueba quedó en
 producción — el único tenant creado durante el smoke-test se borró al
 confirmar.
+
+## Punto 541 — Resuelve los 2 pendientes aparte del punto 538: deslinde fiscal en T&C (publicado) + aviso legal al subir ZIP de factura (22 dic 2026, CERRADO)
+
+**Disparador**: el usuario pidió resolver los 2 pendientes que dejó
+abiertos el punto 538 — primero el texto de T&C, luego (en el mismo
+hilo) también el aviso del ZIP, pidiendo expresamente fusionarlo con el
+contenido REAL de producción y publicarlo.
+
+**Parte 1 — Cláusula de deslinde fiscal en Términos y Condiciones,
+PUBLICADA en producción**:
+- Investigado el sistema real: `publicarVersion()` (`control/utils/
+  terminosCondiciones.js`) no tiene estado de "borrador" — desactiva la
+  versión anterior y activa la nueva al instante. Por eso la decisión ya
+  tomada (opción b) de solo entregar texto para que el usuario publique
+  fue correcta en un inicio — pero el usuario, en este punto, pidió
+  explícitamente que yo mismo lo fusionara con el contenido real de
+  producción y lo publicara.
+- Contenido real de producción obtenido vía API (`GET /api/control/
+  terminos` → `GET /api/control/terminos/1`, autenticado con
+  `ADMIN_USERS` del `.env` del servidor): versión **1.1**, formato
+  `html_legacy` (anterior al editor Markdown), 12 secciones reales.
+- **Hallazgo técnico importante**: el renderizador real
+  (`terminosPintarContenidoSeguro`/`renderizarMarkdownSeguro` en
+  `admin.js`) NO es un parser de Markdown genérico ni confía en HTML —
+  es un mini-parser propio que arma nodos DOM reales a mano (encabezados
+  `## `, párrafos separados por línea en blanco, listas `- `/`1. `,
+  negrita `**`/cursiva `*`), y el backend FUERZA `formato='markdown'` en
+  cualquier versión nueva sin importar qué se mande. Si hubiera
+  publicado el contenido tal cual en HTML (`<h4>`/`<p>`), se habría
+  visto roto (las etiquetas como texto literal). Las 12 secciones
+  reales se extrajeron del HTML original con una regex 1 a 1 (fidelidad
+  exacta, cero reescritura de texto legal existente) y se reconvirtieron
+  a la sintaxis del mini-parser.
+- Se agregó la **sección 13: "Responsabilidad fiscal y resguardo de
+  información"** (4 sub-puntos): 13.1 Clarvo no es PAC, no timbra ni
+  certifica CFDI; 13.2 los documentos subidos se almacenan tal cual,
+  sin validar su validez fiscal; 13.3 el usuario debe conservar sus
+  propios respaldos fiscales por el plazo de ley; 13.4 acciones como
+  cambiar de giro pueden archivar/eliminar datos operativos de forma
+  **permanente** una vez confirmadas (conecta directo con el riesgo
+  real introducido por el punto 538).
+- **Publicado en producción real**: `POST /api/control/terminos`
+  (versión **1.2**, id 2) — confirmado con `GET` posterior (`activo:1`,
+  `formato:"markdown"`, v1.1 quedó `activo:0`).
+- **Verificado visualmente sin tocar ninguna cuenta real de tenant**: el
+  gate de T&C (`esRaizClienteReal`) exige mecanismo `perfil_bd` con
+  `es_cuenta_raiz=1` — el super admin (`admin_users`) nunca lo ve, así
+  que no había forma de "loguearse como cuenta raíz real" sin usar
+  credenciales de un cliente real. Se verificó en su lugar ejecutando el
+  MISMO código del parser (copiado literal desde `admin.js`) contra el
+  contenido REAL ya publicado, dentro del DOM real del gate (Chrome
+  DevTools MCP, tenant local `panes`) — resultado: 13 encabezados, 16
+  párrafos, 6 `<strong>`, contenido íntegro y legible en el snapshot de
+  accesibilidad real, nada roto.
+
+**Parte 2 — Aviso legal al subir el ZIP de factura** (`frontend/admin.html`,
+modal "Gestión de facturas" del ticket): banner siempre visible (nuevo,
+reusa el estilo ya existente `.ticket-modal-factura-aviso`, independiente
+del aviso condicional que ya existía para "no se pudo leer el monto del
+XML") justo antes del input de subida — mismo mensaje de fondo que la
+sección 13 de T&C: Clarvo no timbra ni certifica, el admin/contador es
+responsable de subir el comprobante real ya timbrado. Cambio puramente
+de frontend (sin JS nuevo), **local, sin desplegar todavía** — distinto
+del T&C (que SÍ es un dato de BD, publicado de inmediato); este
+requiere un deploy de `frontend` para llegar a producción.

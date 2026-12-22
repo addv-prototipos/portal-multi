@@ -1346,17 +1346,24 @@
 
   <section>
     <h2>Cambio de giro con archivado (Arquitectura A) <span class="count">2 pendientes</span></h2>
-    <p class="section-note">Punto 538 (22 dic 2026, desplegado a producción el mismo día) — ver el renglón "v-538" del histórico general para el resumen completo (6 segmentos, 46 suites/856 tests, verificado con clics reales). Esta sección solo detalla los 2 pendientes aparte que ese punto dejó abiertos, con su propio seguimiento — nunca mezclados con el archivado en sí.</p>
+    <p class="section-note">Punto 538 (22 dic 2026, desplegado a producción el mismo día) — ver el renglón "v-538" del histórico general para el resumen completo (6 segmentos, 46 suites/856 tests, verificado con clics reales). Esta sección detalla los pendientes aparte que ese punto dejó abiertos, con su propio seguimiento (punto 541) — nunca mezclados con el archivado en sí. La cláusula de deslinde fiscal en T&C ya quedó cerrada y publicada; quedan abiertos el aviso del ZIP (listo en local, falta deploy) y la ubicación del selector de giro.</p>
     <div class="table-scroll">
       <table>
         <thead><tr><th>Hecho</th><th>Punto</th><th>Pendiente</th><th>Detalle</th><th>Estado</th></tr></thead>
         <tbody>
-          <tr data-app="admin" data-id="giro-aviso-legal-factura">
-            <td class="col-check"><input type="checkbox" class="pend-check" data-id="giro-aviso-legal-factura" aria-label="Marcar completado"></td>
-            <td class="col-punto">538</td>
-            <td class="col-item">Aviso legal de facturación (ZIP) + borrador de cláusula de deslinde fiscal</td>
-            <td class="col-detalle">Pieza aparte, menor alcance, detectada en el mismo análisis: Clarvo no timbra, solo gestiona — falta el mensaje emergente al subir el ZIP de factura, y el texto de deslinde fiscal para que el usuario lo publique manualmente vía <code>/control</code> (T&C ya tiene su propio sistema de versiones, sin estado de "borrador" — opción b elegida por el usuario: no tocar ese código, solo entregar el texto).</td>
-            <td class="col-estado"><span class="pill pill-gray">Sin empezar</span></td>
+          <tr data-app="admin" data-id="giro-terminos-deslinde">
+            <td class="col-check"><input type="checkbox" class="pend-check" data-id="giro-terminos-deslinde" aria-label="Marcar completado"></td>
+            <td class="col-punto">541</td>
+            <td class="col-item">Cláusula de deslinde fiscal en Términos y Condiciones</td>
+            <td class="col-detalle"><strong>CERRADO y PUBLICADO en producci&oacute;n, 22 dic 2026.</strong> Secci&oacute;n 13 nueva ("Responsabilidad fiscal y resguardo de informaci&oacute;n", 4 sub-puntos: Clarvo no es PAC/no timbra, documentos subidos se almacenan tal cual, el usuario conserva sus propios respaldos, y cambios como el de giro pueden borrar datos de forma permanente). Fusionada con las 12 secciones reales ya vigentes en producci&oacute;n (extra&iacute;das 1 a 1, sin reescribir texto legal existente) y publicada como versi&oacute;n <strong>1.2</strong> v&iacute;a <code>POST /api/control/terminos</code> &mdash; confirmado <code>activo:1</code>, v1.1 desactivada sola. Verificado visualmente corriendo el mismo parser real del gate contra el contenido ya publicado (13 encabezados, 16 p&aacute;rrafos, 6 negritas, nada roto). Ver <code>PROJECT_STATE.md</code> punto 541.</td>
+            <td class="col-estado"><span class="pill pill-green">Completado &mdash; publicado en producci&oacute;n (22 dic 2026)</span></td>
+          </tr>
+          <tr data-app="admin" data-id="giro-aviso-legal-zip">
+            <td class="col-check"><input type="checkbox" class="pend-check" data-id="giro-aviso-legal-zip" aria-label="Marcar completado"></td>
+            <td class="col-punto">541</td>
+            <td class="col-item">Aviso legal al subir el ZIP de factura</td>
+            <td class="col-detalle"><strong>CERRADO en local, 22 dic 2026, pendiente de desplegar.</strong> Banner siempre visible (mismo estilo ya usado en el modal, independiente del aviso condicional de "no se pudo leer el monto") en "Gesti&oacute;n de facturas" &rarr; subir ZIP: recuerda que Clarvo no timbra ni certifica, es responsabilidad de quien sube el archivo que sea el comprobante real ya timbrado. Cambio solo de <code>frontend/admin.html</code> (sin JS nuevo) &mdash; a diferencia del punto de arriba, este s&iacute; necesita un deploy de frontend para llegar a producci&oacute;n. Ver <code>PROJECT_STATE.md</code> punto 541.</td>
+            <td class="col-estado"><span class="pill pill-amber">Local, sin desplegar</span></td>
           </tr>
           <tr data-app="admin" data-id="giro-ubicacion-selector">
             <td class="col-check"><input type="checkbox" class="pend-check" data-id="giro-ubicacion-selector" aria-label="Marcar completado"></td>

@@ -6327,6 +6327,17 @@
               <p class="field-error" id="error-ticket-modal-monto-manual" role="alert"></p>
             </div>
 
+            <!-- Aviso legal (punto 538, pendiente aparte): Clarvo no timbra
+                 ni certifica el CFDI — solo lo almacena y lo entrega. El
+                 admin/contador es responsable de que lo que suba sea el
+                 comprobante real y correctamente timbrado. Siempre visible,
+                 nunca condicionado (a diferencia de #ticket-modal-factura-aviso,
+                 que solo aparece si el XML no trae un Total legible). -->
+            <div class="ticket-modal-factura-aviso" id="ticket-modal-factura-aviso-legal">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M12 8v5m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>Clarvo no timbra ni certifica facturas — solo almacena y entrega el archivo que subas. Verifica que sea el comprobante real, ya timbrado ante el SAT, antes de continuar.</span>
+            </div>
+
             <label for="ticket-modal-factura-input" id="label-ticket-modal-factura-input">Subir factura</label>
             <p class="ticket-modal-factura-hint" id="ticket-modal-factura-hint">Solo se acepta un archivo <strong>.zip</strong> que contenga, adentro, tanto el <strong>PDF</strong> como el <strong>XML</strong> de la factura — si falta alguno de los dos, se rechaza. Al subirlo correctamente, el ticket se marca automáticamente como "Listo".</p>
             <input type="file" id="ticket-modal-factura-input" accept=".zip" />
