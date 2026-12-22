@@ -33503,7 +33503,7 @@ Limpieza de huérfanos corrida (`clarvo-limpieza.service`). Sin tocar
 `ensureSchema()` en este punto — no aplica el paso de resincronizar
 tenants del punto 526.
 
-## Punto 533 — Cédula profesional al vender medicamento con receta, modo "farmacia" (7 dic 2026, CERRADO, solo local)
+## Punto 533 — Cédula profesional al vender medicamento con receta, modo "farmacia" (7 dic 2026, CERRADO, desplegado a producción 22 dic 2026)
 
 Arquitectura A, continuación del punto 534 (base de "modo de venta por
 giro" — documentado después de este punto porque se escribió primero la
@@ -33606,7 +33606,7 @@ se activó en ninguno de ellos.
 Sin desplegar a producción — pendiente de autorización explícita del
 usuario, igual que el resto de Arquitectura A.
 
-## Punto 534 — Arquitectura A: modo de venta por giro (base, 8 dic 2026, CERRADO, solo local, documentado al sincronizar el 10 dic 2026)
+## Punto 534 — Arquitectura A: modo de venta por giro (base, 8 dic 2026, CERRADO, desplegado a producción 22 dic 2026)
 
 Commit `959fdef` (8 dic 2026) metió dos cosas de un jalón: esta base
 (giro de negocio) y el candado de cédula profesional de farmacia que ya
@@ -33755,7 +33755,7 @@ responde, no solo que nginx del host esté arriba) — no se hizo en este
 punto por mantenerse dentro de lo pedido ("configura UptimeRobot para
 clarvo.mx"), queda como mejora futura si el usuario la pide.
 
-## Punto 536 — Rename IA del sidebar: "Ventas"→"Ventas registradas", "Pedidos"→"Cotizaciones y pedidos" (22 dic 2026, CERRADO, local, sin desplegar)
+## Punto 536 — Rename IA del sidebar: "Ventas"→"Ventas registradas", "Pedidos"→"Cotizaciones y pedidos" (22 dic 2026, CERRADO, desplegado a producción el mismo día)
 
 **Disparador**: el usuario notó que la pestaña "Ventas" del sidebar de
 `/admin` ya no tiene sentido — el botón "+ Registrar venta" que vivía
@@ -33800,7 +33800,7 @@ E2E (`admin-plan-gating.spec.ts`, `pedidos-kanban.spec.ts`,
 `ventas-cxc-paginacion.spec.ts`, `flujo-facturacion-piloto9c.spec.ts`)
 seleccionan por `id`, nunca por texto visible — cero riesgo de romperlos.
 
-## Punto 537 — Aviso de catálogo vacío al registrar una venta (22 dic 2026, CERRADO, local, sin desplegar)
+## Punto 537 — Aviso de catálogo vacío al registrar una venta (22 dic 2026, CERRADO, desplegado a producción el mismo día)
 
 **Disparador**: pedido explícito del usuario — cuando el inventario está
 activo pero sin ningún producto/servicio dado de alta, avisar con un
@@ -33875,7 +33875,7 @@ vacío, misma arquitectura de "única forma de agregar línea") — queda
 como mejora futura con aprobación explícita, no se extendió aquí porque
 el pedido fue específico a "Registrar venta".
 
-## Punto 538 — Cambio de giro con archivado (Arquitectura A, 22 dic 2026, CERRADO, local, sin desplegar)
+## Punto 538 — Cambio de giro con archivado (Arquitectura A, 22 dic 2026, CERRADO, desplegado a producción el mismo día)
 
 **Disparador**: extiende el cambio de giro de "Registrar venta" (ya en
 producción, ver puntos previos de Arquitectura A) — hoy cambiar el giro
@@ -33979,7 +33979,7 @@ legal de factura/T&C, ubicación del selector) para no duplicar el
 resumen — evita 2 fuentes de verdad sobre el mismo punto en el mismo
 archivo.
 
-## Punto 539 — Auto-guardar "Correo de quien va a facturar" al dar Enter + bug real de fondo descubierto (22 dic 2026, CERRADO, local, sin desplegar)
+## Punto 539 — Auto-guardar "Correo de quien va a facturar" al dar Enter + bug real de fondo descubierto (22 dic 2026, CERRADO, desplegado a producción el mismo día)
 
 **Disparador**: el usuario reportó que el campo "Correo de quien va a
 facturar" (Configuraciones → Correo electrónico (SMTP) → Notificaciones)
@@ -34048,3 +34048,70 @@ de un usuario tecleando fue Chrome DevTools MCP (`fill()` + `press_key`).
 Si una sesión futura necesita probar un autoguardado por blur/change de
 este tipo, usar Chrome DevTools MCP, no `javascript_tool` con
 `.value =` ni clicks sintéticos de la extensión.
+
+## Punto 540 — Deploy a producción de los puntos 533–539 (22 dic 2026, CERRADO)
+
+**Disparador**: producción (`clarvo.mx`) solo tenía hasta el punto 532 —
+el usuario pidió explícitamente desplegar todo lo acumulado desde
+entonces, incluido el punto 538 (cambio de giro con archivado real,
+borra datos de forma permanente) tras ser advertido de que ese punto
+tiene 2 pendientes propios sin resolver (texto legal de deslinde para
+T&C, ubicación final del selector de giro) — decisión informada,
+confirmada explícitamente vía `AskUserQuestion`.
+
+**Commit desplegado**: `448a388` (incluye hasta el `a814350` del punto
+538 + el `74c84ac` del punto 539).
+
+**Runbook real seguido** (`VULTR/README-VULTR.md`), sin saltarse ningún
+paso:
+1. Backup real de ambas bases (`mysqldump --all-databases` de
+   `mysql-primary` y `mysql-control`) — ambos archivos verificados con
+   tamaño > 0 antes de continuar.
+2. `git -c core.autocrlf=false archive HEAD` de
+   `backend`/`control`/`frontend`/`docker` → subido y extraído en
+   `/opt/clarvo`, reemplazando las 4 carpetas por completo.
+3. Checksums (`md5sum` sin `\r`) de 5 archivos clave
+   (`server.js`/`db.js`/`ensureSchema.js`/`admin.js`/`admin.html`)
+   comparados local vs. servidor — los 5 coincidieron exacto.
+4. Modo mantenimiento activado antes de reconstruir, 3 imágenes
+   (`backend`/`control`/`frontend`) reconstruidas y recreadas a la
+   fuerza — mantenimiento se desactivó solo al recrear `frontend`
+   (contenedor nuevo sin el centinela, como documenta el runbook).
+5. **Paso obligatorio por tocar `ensureSchema()`** (punto 538 modificó
+   `backend/db.js`/`control/scripts/ensureSchema.js`):
+   `sincronizar-esquema-tenants.sh` corrido contra los 2 tenants activos
+   reales (`mas-computo`, `mi-nego`) — 0 fallos, esquema físico al día
+   (incluye las columnas/tabla nuevas de cambio-de-giro y el ENUM
+   `aviso_general`).
+6. Stripe → modo prueba (vía `/control`, nunca tocando `.env` a mano) +
+   reCAPTCHA → par de prueba de Google, con rebuild real de
+   `clarvo-Site` (la llave va horneada en el build de Astro) —
+   confirmado con `grep` del bundle real antes de probar.
+7. **Smoke-test real** (`node VULTR/smoke-test-onboarding.js --borrar`):
+   alta real desde `https://clarvo.mx`, Checkout real de Stripe (modo
+   prueba), **tenant activado SOLO por el webhook sin intervención
+   manual**, tenant de prueba borrado al confirmar. Passed limpio.
+8. Revertido: Stripe → modo producción (confirmado mismo
+   `llaveActivaUltimos4` que antes de empezar) + reCAPTCHA → llave real
+   (confirmado con el mismo `grep` del bundle, ya con la llave real de
+   vuelta).
+9. Limpieza de contenedores huérfanos (`limpieza-docker.sh`) — 0
+   acumulado esta vez.
+10. `docker service ls` final: los 9 servicios relevantes en `1/1`,
+    `https://clarvo.mx/login` y `/` responden 200.
+
+**Gotcha de esta sesión, nuevo**: `playwright-core` no estaba instalado
+en ningún directorio temporal vigente — se reinstaló en el scratchpad
+de la sesión (`npm init -y && npm install playwright-core`, FUERA del
+repo, mismo criterio de siempre) y se corrió el smoke-test con
+`NODE_PATH` apuntando a ese `node_modules`. Mismo gotcha de siempre con
+`ssh.exe`/`scp.exe` nativos desde Git Bash: `limpieza-docker.sh` con una
+sola barra inicial (`/opt/clarvo/...`) se tradujo a ruta de Windows
+(`C:/Program Files/Git/opt/...`) y truncó el comando en "Program" — fix
+de siempre, doblar la primera barra (`//opt/clarvo/...`).
+
+**Nada que revertir**: los 2 tenants reales activos (`mas-computo`,
+`mi-nego`) no fueron tocados más allá de la resincronización de esquema
+(idempotente, sin pérdida de datos). Ningún dato de prueba quedó en
+producción — el único tenant creado durante el smoke-test se borró al
+confirmar.
