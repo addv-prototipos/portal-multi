@@ -33754,3 +33754,123 @@ a un `/api/health` real de `backend`/`control` (confirma que la app
 responde, no solo que nginx del host esté arriba) — no se hizo en este
 punto por mantenerse dentro de lo pedido ("configura UptimeRobot para
 clarvo.mx"), queda como mejora futura si el usuario la pide.
+
+## Punto 536 — Rename IA del sidebar: "Ventas"→"Ventas registradas", "Pedidos"→"Cotizaciones y pedidos" (22 dic 2026, CERRADO, local, sin desplegar)
+
+**Disparador**: el usuario notó que la pestaña "Ventas" del sidebar de
+`/admin` ya no tiene sentido — el botón "+ Registrar venta" que vivía
+ahí se movió al header (`#btn-header-registrar-venta`, atajo global) en
+una sesión anterior, así que esa vista quedó siendo un historial puro
+(tabla de ventas ya hechas, sin ninguna acción de alta). Pidió propuestas
+de arquitectura de la información vía Artifact para esa pestaña y, por
+el mismo criterio, para "Pedidos" (que en realidad cubre cotización +
+pedido confirmado, no solo "pedido").
+
+**Propuestas**: 2 Artifacts (4 opciones cada uno, con mockup antes/después
+del pill real del sidebar + justificación de IA por opción). El usuario
+eligió **opción 2 de cada uno**: "Ventas" → **"Ventas registradas"**,
+"Pedidos" → **"Cotizaciones y pedidos"**.
+
+**Implementado** (`frontend/admin.html`, `frontend/admin.js`):
+- Sidebar (desktop `#btn-vista-ordenes`/`#btn-vista-pedidos` + menú móvil
+  `[data-vista="ordenes"]`/`[data-vista="pedidos"]`, 2 instancias cada
+  uno): texto del `<span>` renombrado.
+- `<h1>` de ambas vistas + `aria-label`/`data-tooltip` del botón de ayuda
+  de Ventas, renombrados igual (nunca dejar el nav con un nombre y el
+  encabezado de la página con otro).
+- `MODULO_REPORTE_NOMBRE` (modal "Reportar error", `admin.js`) — mismo
+  nombre nuevo para que el reporte diga lo mismo que ve el admin en el
+  sidebar.
+- **Hallazgo colateral, corregido de paso**: el tour de bienvenida
+  (`ONBOARDING_TOUR_PASOS`, perfiles `administrador` y `ventas`) tenía
+  copy desactualizado desde que el botón de registrar se movió al header
+  — decía literalmente "Registra tus ventas aquí" / "Desde 'Ventas'
+  registras cada venta" sobre `#btn-vista-ordenes`, que ya no hace eso.
+  Corregido a "Ventas registradas" / "El historial de cada venta ya
+  hecha... para registrar una nueva usa el botón de arriba".
+
+**Fuera de alcance a propósito** (documentado, no tocado): la sub-pestaña
+"Pedidos" de Reportes (`#btn-sidebar-reportes-pedidos`, módulo distinto);
+la guía de Centro de Conocimiento "Ventas" (describe el flujo completo
+de venta, no esta pestaña); menciones genéricas tipo "Ir a Ventas"/"Corte
+de ventas" (vocabulario de negocio, no la etiqueta de nav).
+
+**Verificado**: `node --check` en ambos archivos; `grep` confirmó que los
+E2E (`admin-plan-gating.spec.ts`, `pedidos-kanban.spec.ts`,
+`ventas-cxc-paginacion.spec.ts`, `flujo-facturacion-piloto9c.spec.ts`)
+seleccionan por `id`, nunca por texto visible — cero riesgo de romperlos.
+
+## Punto 537 — Aviso de catálogo vacío al registrar una venta (22 dic 2026, CERRADO, local, sin desplegar)
+
+**Disparador**: pedido explícito del usuario — cuando el inventario está
+activo pero sin ningún producto/servicio dado de alta, avisar con un
+mensaje emergente al intentar buscar un producto en "Registrar venta".
+Aclaró de entrada que esto NUNCA aplica con Inventarios desactivado
+(nada que validar en ese caso).
+
+**Investigación real antes de proponer** (siguiendo el protocolo —
+analizar y revisar impacto antes de proponer): con Inventarios activo,
+`aplicarVisibilidadInventarioEnVentas()` (`frontend/admin.js`) hace que
+el buscador de catálogo sea la **ÚNICA** forma de agregar una línea a la
+venta — el bloque de captura manual desaparece por completo. Un catálogo
+en cero no es solo falta de feedback bonito: es un callejón sin salida
+real, el admin no puede completar ninguna venta de producto. También se
+encontró que Pedidos ya tenía una "leyenda roja de sin resultados"
+parecida, pero nunca distingue "catálogo vacío" de "este término no
+tiene match" — mismo hueco, caso distinto, no tocado en este punto
+(fuera de alcance, el pedido fue específico a Ventas).
+
+**Propuesta**: Artifact con 4 opciones (banner proactivo / leyenda
+reactiva tipo Pedidos / modal bloqueante / toast persistente). El usuario
+eligió **opción 1: banner proactivo que reemplaza el buscador por
+completo**, apenas se abre el modal (o se revela el buscador, en modo
+salón), antes de que escriban nada.
+
+**Implementado**:
+- **Backend** (`backend/server.js`): `GET /api/admin/inventarios/catalogo/vacio`
+  — mismo chequeo de middlewares que `/productos/buscar`
+  (`requiereFeature('inventariosHabilitado')`, `requireAdminAuth`,
+  `requireAdminArea('administrador','ventas','inventario')`,
+  `requireInventarioActivo`), `SELECT EXISTS(...)` sobre
+  `productos WHERE eliminado_en IS NULL AND estado='activo'` — mismo
+  filtro exacto que el buscador, para que "vacío" signifique siempre lo
+  mismo en los 2 endpoints.
+- **HTML** (`frontend/admin.html`): banner nuevo
+  `#orden-inventario-catalogo-vacio`, reusa el componente visual
+  `.field-error.aviso-cuota` ya existente en el sitio (mismo lenguaje que
+  el aviso de cuota de usuarios, punto 424 — bloqueo de negocio, nunca
+  `--color-error`) — cero CSS nuevo.
+- **JS** (`frontend/admin.js`): `verificarCatalogoVacioOrden()` /
+  `aplicarAvisoCatalogoVacioOrden()`, enganchadas dentro de
+  `aplicarVisibilidadInventarioEnVentas()` (el único chokepoint real —
+  corre en cada apertura de "Registrar venta" vía
+  `abrirOrdenRegistrarModal()`, sin importar cuál de los 3 caminos la
+  dispare: atajo del header, ícono móvil, o botones de estado vacío de
+  Ventas/CxC). Con catálogo vacío: oculta el buscador, muestra el banner.
+  **Mensaje distinto por perfil**: `puedeGestionarInventarioOrden()`
+  revisa `RESTRICCIONES_PERFIL[perfilActual].vistasPermitidas` — perfil
+  `ventas` NO tiene `'inventarios'` en esa lista, así que ve el aviso sin
+  botón ("pide a un administrador o a inventario..."); perfil
+  `administrador`/`inventario` ve el CTA real ("Ir a dar de alta tu
+  primer producto →") que cierra el modal de venta, navega a Inventarios
+  y abre `abrirProductoModal(null)` directo.
+
+**Verificado con clics reales en Docker** (tenant real `panes`,
+`inventarios_habilitado=1`, catálogo en 0 confirmado por SQL):
+- Banner visible con el texto exacto, buscador ausente, CTA navega+abre
+  "Nuevo producto" — confirmado con capturas reales.
+- Insertado 1 producto directo en `tenant_panes.productos` (vía SQL, solo
+  para la prueba) → banner desaparece, buscador vuelve a mostrarse
+  normal → producto de prueba borrado al terminar, tenant queda igual
+  que antes de la prueba.
+- **Gotcha de la sesión** (ya documentado en `CLAUDE.md`): el clic
+  sintético de la extensión de Chrome sobre `#btn-header-registrar-venta`
+  no disparó el `addEventListener('click', ...)` real — se confirmó
+  disparando el evento a mano con
+  `dispatchEvent(new MouseEvent('click', {bubbles:true}))`, mismo patrón
+  ya conocido de sesiones anteriores.
+
+**Fuera de alcance a propósito**: Pedidos (mismo riesgo de catálogo
+vacío, misma arquitectura de "única forma de agregar línea") — queda
+como mejora futura con aprobación explícita, no se extendió aquí porque
+el pedido fue específico a "Registrar venta".

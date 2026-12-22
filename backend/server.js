@@ -12409,6 +12409,29 @@ app.get(
   })
 );
 
+// Catálogo vacío al abrir "Registrar venta": con Inventarios activo el
+// buscador de producto es la ÚNICA forma de agregar una línea (el bloque
+// manual desaparece por completo, ver aplicarVisibilidadInventarioEnVentas
+// en admin.js) — si el catálogo tiene 0 productos/servicios, el admin se
+// queda sin ninguna forma de completar la venta. Mismo filtro que
+// /productos/buscar (activo + no eliminado) para que nunca puedan
+// desincronizarse: "vacío" aquí siempre significa "esa búsqueda tampoco
+// encontraría nada".
+app.get(
+  '/api/admin/inventarios/catalogo/vacio',
+  adminApiLimiter,
+  requiereFeature('inventariosHabilitado'),
+  requireAdminAuth,
+  requireAdminArea('administrador', 'ventas', 'inventario'),
+  requireInventarioActivo,
+  asyncHandler(async (req, res) => {
+    const [[fila]] = await pool.query(
+      "SELECT EXISTS(SELECT 1 FROM productos WHERE eliminado_en IS NULL AND estado = 'activo') AS existe"
+    );
+    res.json({ vacio: !fila.existe });
+  })
+);
+
 app.get(
   '/api/admin/inventarios/productos/:id',
   adminApiLimiter,

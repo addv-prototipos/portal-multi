@@ -776,6 +776,9 @@
     // D8 (Inventarios, §22): vincular producto de inventario en Ventas
     ordenProductosCapturaManual: document.getElementById('orden-productos-captura-manual'),
     ordenInventarioVincular: document.getElementById('orden-inventario-vincular'),
+    ordenInventarioCatalogoVacio: document.getElementById('orden-inventario-catalogo-vacio'),
+    ordenInventarioCatalogoVacioTexto: document.getElementById('orden-inventario-catalogo-vacio-texto'),
+    btnOrdenInventarioCatalogoVacioIr: document.getElementById('btn-orden-inventario-catalogo-vacio-ir'),
     ordenInventarioBuscarWrap: document.getElementById('orden-inventario-buscar-wrap'),
     ordenInventarioBuscar: document.getElementById('orden-inventario-buscar'),
     btnOrdenInventarioEscanear: document.getElementById('btn-orden-inventario-escanear'),
@@ -9928,9 +9931,9 @@
   // Esqueleto.aplicarErrorTabla()/aplicarErrorInline() ya pasando
   // {modulo, codigo} queda conectada sola, sin tocar nada por vista.
   const MODULO_REPORTE_NOMBRE = {
-    pedidos: 'Pedidos',
+    pedidos: 'Cotizaciones y pedidos',
     crm: 'Clientes (CRM)',
-    ventas: 'Ventas',
+    ventas: 'Ventas registradas',
     gastos: 'Gastos',
     inventarios: 'Inventarios',
     tickets: 'Tickets',
@@ -14059,6 +14062,11 @@
       : !esServicio && inventarioActivoGlobalmente;
     if (els.ordenInventarioVincular) els.ordenInventarioVincular.hidden = !mostrarInventarioVincular;
     if (els.ordenProductosCapturaManual) els.ordenProductosCapturaManual.hidden = !capturaManualForzada && inventarioActivoGlobalmente;
+    if (mostrarInventarioVincular) {
+      verificarCatalogoVacioOrden();
+    } else if (els.ordenInventarioCatalogoVacio) {
+      els.ordenInventarioCatalogoVacio.hidden = true;
+    }
     if (els.btnOrdenSalonAgregarRetail) {
       els.btnOrdenSalonAgregarRetail.hidden = !(esSalon && inventarioActivoGlobalmente && !ordenSalonRetailRevelado);
     }
@@ -14087,6 +14095,58 @@
     }
 
     if (esSalon) cargarColaboradoresOrden();
+  }
+
+  // Catálogo vacío al abrir "Registrar venta" (propuesta elegida: banner
+  // proactivo que reemplaza el buscador por completo, antes de que
+  // escriban nada) — con Inventarios activo el buscador es la ÚNICA forma
+  // de agregar una línea (ver comentario de aplicarVisibilidadInventarioEnVentas
+  // más arriba), así que un catálogo en 0 deja a la venta sin ninguna
+  // salida si no se avisa de entrada. `perfilActual`/`RESTRICCIONES_PERFIL`
+  // deciden si el admin puede ir a Inventarios a resolverlo él mismo (perfil
+  // 'ventas' no tiene esa vista en su RESTRICCIONES_PERFIL.vistasPermitidas) —
+  // sin esa vista, el botón no sirve de nada y confundiría más que ayudar.
+  function puedeGestionarInventarioOrden() {
+    const restriccion = RESTRICCIONES_PERFIL[perfilActual];
+    return !restriccion || restriccion.vistasPermitidas.includes('inventarios');
+  }
+
+  function aplicarAvisoCatalogoVacioOrden(vacio) {
+    if (!els.ordenInventarioCatalogoVacio) return;
+    els.ordenInventarioCatalogoVacio.hidden = !vacio;
+    if (els.ordenInventarioBuscarWrap) els.ordenInventarioBuscarWrap.hidden = vacio;
+    if (!vacio) return;
+    const puedeGestionar = puedeGestionarInventarioOrden();
+    if (els.ordenInventarioCatalogoVacioTexto) {
+      els.ordenInventarioCatalogoVacioTexto.textContent = puedeGestionar
+        ? 'Aún no tienes productos ni servicios dados de alta — no hay nada que buscar ni que vender todavía.'
+        : 'Aún no hay productos ni servicios dados de alta en tu inventario — pide a un administrador o a inventario que agregue al menos uno antes de registrar esta venta.';
+    }
+    if (els.btnOrdenInventarioCatalogoVacioIr) els.btnOrdenInventarioCatalogoVacioIr.hidden = !puedeGestionar;
+  }
+
+  async function verificarCatalogoVacioOrden() {
+    if (!els.ordenInventarioCatalogoVacio) return;
+    const authHeader = getAuthHeader();
+    if (!authHeader) return;
+    try {
+      const res = await fetch(`${API_BASE}/admin/inventarios/catalogo/vacio`, {
+        headers: { Authorization: authHeader },
+      });
+      if (!res.ok) { aplicarAvisoCatalogoVacioOrden(false); return; }
+      const data = await res.json();
+      aplicarAvisoCatalogoVacioOrden(Boolean(data.vacio));
+    } catch (_) {
+      aplicarAvisoCatalogoVacioOrden(false);
+    }
+  }
+
+  if (els.btnOrdenInventarioCatalogoVacioIr) {
+    els.btnOrdenInventarioCatalogoVacioIr.addEventListener('click', () => {
+      cerrarOrdenRegistrarModal();
+      cambiarVistaPrincipal('inventarios');
+      abrirProductoModal(null);
+    });
   }
 
   function formatearCantidadOrdenInv(valor) {
@@ -26893,8 +26953,8 @@
     ],
     administrador: [
       { selector: '.admin-sidebar-nav', titulo: 'Aquí navegas todo el panel', desc: 'Cada botón te lleva a una sección — Ventas, Cuentas por cobrar, Gastos, y más.' },
-      { selector: '#btn-vista-ordenes', titulo: 'Registra tus ventas aquí', desc: 'Desde "Ventas" registras cada venta y controlas si ya se facturó.' },
-      { selector: '#btn-vista-pedidos', titulo: 'Pedidos: cotiza antes de vender', desc: 'Un tablero para dar seguimiento a cotizaciones — nunca es una venta real ni afecta Cuentas por cobrar hasta que lo marcas como Entregado.' },
+      { selector: '#btn-vista-ordenes', titulo: 'Ventas registradas', desc: 'El historial de cada venta ya hecha y si ya se facturó — para registrar una nueva usa el botón "+ Registrar venta" de arriba.' },
+      { selector: '#btn-vista-pedidos', titulo: 'Cotizaciones y pedidos', desc: 'Un tablero para dar seguimiento a cotizaciones — nunca es una venta real ni afecta Cuentas por cobrar hasta que lo marcas como Entregado.' },
       { selector: '#btn-vista-crm', titulo: 'Clientes (CRM)', desc: 'Ficha de cada cliente con su historial y segmento (Nuevo, Activo, Recurrente, En riesgo, Inactivo) — se alimenta sola de tus Ventas y Pedidos, nada que capturar a mano.' },
       { selector: '#btn-vista-promociones', titulo: 'Envía promociones a tus clientes', desc: 'Les llega en la campana de notificaciones de su portal, con sonido — mensaje, vigencia opcional, y puedes archivar/relanzar/eliminar después.' },
       { selector: '#btn-vista-lectura-reportes', titulo: 'Reportes', desc: 'Lo que se archivó o eliminó, con auditoría — cortes del día, cierres mensuales, estado del inventario y exportar a CSV/Excel.' },
@@ -26905,7 +26965,7 @@
     ventas: [
       { selector: '.admin-sidebar-nav', titulo: 'Tus secciones', desc: 'Ventas, Pedidos, Clientes (CRM), Cuentas por cobrar y Gastos — todo lo que necesitas para tu día a día.' },
       { selector: '#btn-header-registrar-venta', titulo: 'Registra una venta nueva', desc: 'Este botón abre el formulario para capturar cada venta — vive aquí arriba, siempre a la mano sin importar en qué sección estés.' },
-      { selector: '#btn-vista-pedidos', titulo: 'Pedidos: cotiza antes de vender', desc: 'Un tablero para dar seguimiento a cotizaciones — nunca es una venta real ni afecta Cuentas por cobrar hasta que lo marcas como Entregado.' },
+      { selector: '#btn-vista-pedidos', titulo: 'Cotizaciones y pedidos', desc: 'Un tablero para dar seguimiento a cotizaciones — nunca es una venta real ni afecta Cuentas por cobrar hasta que lo marcas como Entregado.' },
       { selector: '#btn-vista-crm', titulo: 'Clientes (CRM)', desc: 'La ficha de cada cliente — historial y segmento, se alimenta sola de tus Ventas y Pedidos.' },
       { selector: '#onboarding-checklist-card', titulo: 'Tus primeros pasos', desc: 'Esta tarjeta te va guiando — se oculta sola cuando terminas.' },
       TOUR_PASO_AYUDA,

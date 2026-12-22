@@ -12,7 +12,7 @@ separado.
 
 | Componente | Versión actual | Cambios de esta versión |
 |---|---|---|
-| **Backend / `/admin`** (tenant y sin tenant) | **1.1.02** | Asistente de soporte abierto a todos los perfiles + prioridad real en el correo (punto 532, desplegado). Localmente (sin desplegar): modo de venta por giro — 7 giros adaptan "Registrar venta" (punto 534) + cédula profesional obligatoria en farmacia (punto 533). |
+| **Backend / `/admin`** (tenant y sin tenant) | **1.1.03** | Asistente de soporte abierto a todos los perfiles + prioridad real en el correo (punto 532, desplegado). Localmente (sin desplegar): modo de venta por giro — 7 giros adaptan "Registrar venta" (punto 534) + cédula profesional obligatoria en farmacia (punto 533) + rename IA "Ventas"→"Ventas registradas"/"Pedidos"→"Cotizaciones y pedidos" (punto 536) + aviso de catálogo vacío al registrar venta (punto 537). |
 | **Control (`/control`)** | **1.1.03** | Cuenta de demostración por tenant (punto 530, chip + confirmación, excluida de Financiero/cupones) + "Generar link de pago" con Checkout real de Stripe (punto 531, cierra el stub del punto 417). |
 
 Historial completo, punto por punto, con causa raíz y validación real de
