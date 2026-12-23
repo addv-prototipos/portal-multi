@@ -34327,3 +34327,66 @@ script ya existente en el repo) — `/health` respondió OK,
 `https://clarvo.mx/` 200, y el bundle nuevo
 (`_astro/OnboardingModal.*.js`) confirmado con `giroNegocio` adentro vía
 `docker exec grep`.
+
+## Punto 544 — Giro de negocio: tarjeta en Configuraciones (ver + cambiar) + el asistente dice el modo actual al preguntarle (22 dic 2026, CERRADO en local)
+
+**Disparador**: el usuario pidió retomar "¿dónde se configura el giro?" —
+agregarlo TAMBIÉN en Configuraciones (para tenants existentes que quieran
+ver/cambiar su modo sin pasar por el asistente de soporte a ciegas), y que
+el asistente diga el modo actual cuando se le pregunte por el tema, no
+solo que ofrezca cambiarlo.
+
+**Implementado, reusando 100% el mecanismo ya existente — cero lógica
+nueva de cambio de giro** (mismo criterio que el banner de Inventarios del
+punto 542): el cambio real sigue siendo SOLO
+`manejarCambioGiroDesdeChip()`/`cambiarModoVentaDirecto()` (incluida toda
+la lógica de archivado del punto 538) — ninguna superficie nueva duplica
+esa lógica, todas abren el mismo selector de chips del asistente.
+
+1. **Tarjeta nueva "Giro de negocio" en Configuraciones** (`giro-config-card`,
+   grupo "Módulos", justo después de "Módulo Ventas"): muestra "Modo
+   actual" (siempre, los 7 valores incluido 'producto' — a diferencia del
+   banner de Inventarios, que solo se muestra para farmacia/abarrotes/
+   bebidas) + botón "Cambiar giro". Agregada a `CONFIG_SECCIONES`,
+   `GRUPOS_CONFIG_NAV.modulos` y
+   `RESTRICCIONES_PERFIL.administrador.tarjetasConfigPermitidas` (mismo
+   patrón de 3 sitios ya documentado — fiscal/ventas/inventario no la ven,
+   igual que "Módulo Ventas"/"Módulo Inventarios").
+2. **Botón "Cambiar giro"**: cierra el modal de Configuraciones
+   (`cerrarConfigModal()`, el panel de soporte vive anclado al header,
+   detrás de ese overlay) y abre el asistente directo en
+   `soporteMostrarSelectorGiro()`.
+3. **Asistente dice el modo actual al preguntarle**: la respuesta de la
+   FAQ "¿Puedo cambiar el tipo de vista de Registrar venta?" ya no es un
+   texto estático fijo — `soporteMostrarFaqRespuesta()` antepone
+   dinámicamente "Ahora mismo tu negocio está en modo \"<etiqueta>\"."
+   usando `tenantModoVenta` en vivo, antes del texto ya existente.
+   Aplica igual si se llega por clic en el chip de FAQ o por texto libre
+   que matchee esa pregunta (`soporteBuscarFaqLibre`).
+
+**Bug encontrado y corregido durante la prueba funcional real** (mismo
+bug-shape que el punto 542, encontrado de nuevo porque es un sitio NUEVO
+de disparo, no una variante del banner): el botón "Cambiar giro" de
+Configuraciones no abría el panel — faltaba `e.stopPropagation()` en su
+handler. Sin eso, el listener global
+`document.addEventListener('click', () => soporteCerrarPanel())` cerraba
+el panel en el mismo tick en que se acababa de abrir. Fix de una línea,
+mismo patrón ya documentado — confirmado real tras el fix:
+`is-open` se queda puesto y el panel se ve con los 7 chips.
+
+**Verificado con clics reales** (Chrome DevTools MCP, tenant `panes`,
+cuenta admin REAL `PAN` — no el super admin, que nunca tiene
+`soporteDisponible`, contraseña temporal generada con `hashPassword()`
+real del backend y revertida al hash original al terminar):
+- Configuraciones → Giro de negocio muestra "Modo actual: Vista clásica
+  (Producto)" correcto.
+- "Cambiar giro" cierra Configuraciones y aterriza en el selector de
+  chips del asistente, con los 7 giros visibles.
+- Clic en la pregunta de FAQ del asistente responde: *"Ahora mismo tu
+  negocio está en modo \"Vista clásica (Producto)\". Sí — el modal de
+  \"Registrar venta\" se adapta según el giro..."*
+
+**Estado**: implementado y verificado funcionalmente en local — **sin
+desplegar a producción**, pendiente de autorización explícita del
+usuario para ese paso (mismo criterio que todo el resto de esta
+conversación).

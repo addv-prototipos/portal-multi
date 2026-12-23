@@ -2770,6 +2770,10 @@
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16l-1.5 10.5a2 2 0 0 1-2 1.5H7.5a2 2 0 0 1-2-1.5L4 7Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 7V5a4 4 0 0 1 8 0v2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
                 Módulo Ventas
               </button>
+              <button type="button" class="config-modal-nav-item" data-tarjeta="giro-config-card">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6"/></svg>
+                Giro de negocio
+              </button>
               <button type="button" class="config-modal-nav-item" data-tarjeta="inv-toggle-card">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
                 Módulo Inventarios
@@ -3719,6 +3723,36 @@
             </div>
             <span class="switch-toggle-autoguardado" id="folio-conciliacion-prefijo-autoguardado" role="status" aria-live="polite"></span>
             <p class="field-error" id="error-folio-conciliacion-prefijo" role="alert"></p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Giro de negocio (Arquitectura A, punto en curso): solo ver/cambiar
+           — nunca duplica la lógica real del cambio (archivado, confirmación
+           de doble fricción, etc. del punto 538), reutiliza 100% el mismo
+           selector de chips del asistente de soporte (mismo criterio ya
+           aplicado en el banner de Inventarios, punto 542). Mismo criterio
+           de "Ventas"/"Inventarios" de arriba: solo Administrador la ve. -->
+      <section class="admin-config-card" id="giro-config-card">
+        <button type="button" class="admin-config-toggle" id="btn-toggle-giro-card" aria-expanded="false" aria-controls="giro-config-body">
+          <span class="admin-config-toggle-label">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6"/></svg>
+            Giro de negocio
+          </span>
+          <svg class="admin-config-chevron" id="giro-toggle-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M6 9L12 15L18 9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+        <div class="admin-config-body" id="giro-config-body" hidden>
+          <p class="panel-subtitle">Así se adapta "Registrar venta" a tu negocio — lo puedes cambiar cuando quieras.</p>
+          <div class="micuenta-empresa-grid">
+            <div>
+              <span class="micuenta-empresa-label">Modo actual</span>
+              <p class="micuenta-empresa-valor" id="config-giro-nombre">—</p>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button type="button" class="btn btn-secondary" id="btn-config-giro-cambiar">Cambiar giro</button>
           </div>
         </div>
       </section>

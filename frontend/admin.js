@@ -424,6 +424,8 @@
     // "Cambié de opinión" — reversa de la cancelación (punto en curso).
     configSuscripcionReactivarWrap: document.getElementById('config-suscripcion-reactivar-wrap'),
     btnConfigReactivarSuscripcion: document.getElementById('btn-config-reactivar-suscripcion'),
+    configGiroNombre: document.getElementById('config-giro-nombre'),
+    btnConfigGiroCambiar: document.getElementById('btn-config-giro-cambiar'),
     // Aviso "te quedan N días" — 3 días o menos antes del corte con la
     // suscripción marcada para cancelar.
     suscripcionPorVencerOverlay: document.getElementById('suscripcion-por-vencer-overlay'),
@@ -3045,7 +3047,7 @@
     // lectura real, no edición.
     administrador: {
       vistasPermitidas: ['inicio', 'resumen-financiero', 'ordenes', 'pedidos', 'crm', 'cxc', 'gastos', 'inventarios', 'usuarios', 'lectura-reportes', 'proveedores', 'mi-cuenta', 'auditoria', 'promociones', 'configuraciones', 'tickets', 'constancias'],
-      tarjetasConfigPermitidas: ['facturacion-toggle-card', 'global-config-card', 'marca-tema-card', 'ticket-config-card', 'reportes-config-card', 'ordenes-toggle-card', 'inv-toggle-card', 'auditoria-toggle-card', 'notif-toggle-card', 'suscripcion-config-card'],
+      tarjetasConfigPermitidas: ['facturacion-toggle-card', 'global-config-card', 'marca-tema-card', 'ticket-config-card', 'reportes-config-card', 'ordenes-toggle-card', 'giro-config-card', 'inv-toggle-card', 'auditoria-toggle-card', 'notif-toggle-card', 'suscripcion-config-card'],
     },
     // Punto 360 (2026-10-02): "lectura-reportes" se agregó aquí porque el
     // resumen de tickets (antes en Inicio) ahora vive SOLO en Reportes →
@@ -9394,7 +9396,20 @@
   }
 
   function soporteMostrarFaqRespuesta(faq) {
-    soporteAgregarMensaje('bot', `<p>${soporteEscape(faq.respuesta)}</p>`);
+    // 'cambiar-giro' es la única respuesta que depende de estado en vivo
+    // (tenantModoVenta) — el resto de SOPORTE_FAQ es texto estático fijado
+    // al cargar el archivo, nunca cambia. Decirle al usuario en qué modo
+    // está ahora mismo, no solo que "se puede cambiar" (pedido explícito
+    // del usuario).
+    const textoRespuesta =
+      faq.id === 'cambiar-giro'
+        ? (() => {
+            const giroActual = SOPORTE_GIROS.find((g) => g.valor === tenantModoVenta);
+            const etiquetaActual = giroActual ? giroActual.etiqueta : tenantModoVenta;
+            return `Ahora mismo tu negocio está en modo "${etiquetaActual}". ${faq.respuesta}`;
+          })()
+        : faq.respuesta;
+    soporteAgregarMensaje('bot', `<p>${soporteEscape(textoRespuesta)}</p>`);
     if (faq.accion === 'cambiar-giro') {
       soporteMostrarControles(`
         <div class="soporte-chips">
@@ -10508,6 +10523,7 @@
     { id: 'notif-toggle-card', label: 'Notificaciones' },
     { id: 'facturacion-toggle-card', label: 'Módulo Gestión de facturas' },
     { id: 'ordenes-toggle-card', label: 'Módulo Ventas' },
+    { id: 'giro-config-card', label: 'Giro de negocio' },
     { id: 'inv-toggle-card', label: 'Módulo Inventarios' },
     { id: 'auditoria-toggle-card', label: 'Módulo Auditoría' },
     { id: 'suscripcion-config-card', label: 'Suscripción' },
@@ -10521,7 +10537,7 @@
     fiscal: ['admin-config-card', 'global-config-card'],
     marca: ['marca-tema-card', 'ticket-config-card'],
     comunicacion: ['smtp-config-card', 'reportes-config-card', 'notif-toggle-card'],
-    modulos: ['facturacion-toggle-card', 'ordenes-toggle-card', 'inv-toggle-card', 'auditoria-toggle-card'],
+    modulos: ['facturacion-toggle-card', 'ordenes-toggle-card', 'giro-config-card', 'inv-toggle-card', 'auditoria-toggle-card'],
     cuenta: ['suscripcion-config-card'],
   };
 
@@ -14470,6 +14486,7 @@
 
     if (esSalon) cargarColaboradoresOrden();
     aplicarBannerGiroInventarios();
+    aplicarGiroConfigCard();
   }
 
   // Artifact "¿Dónde cambiar el giro?" opción 5 ("Banner espejo en
@@ -14501,6 +14518,34 @@
       // () => soporteCerrarPanel())`) lo cierra en el mismo tick en que se
       // acaba de abrir (bug real encontrado probando con clics reales).
       e.stopPropagation();
+      if (!els.soportePanel.classList.contains('is-open')) soporteAbrirPanel();
+      soporteMostrarSelectorGiro();
+    });
+  }
+
+  // Tarjeta "Giro de negocio" en Configuraciones (punto en curso, pedido
+  // explícito del usuario tras el banner de Inventarios del punto 542):
+  // a diferencia del banner (solo 3 giros), aquí SIEMPRE se muestra el
+  // modo actual, sin importar el giro — incluido 'producto' (vista
+  // clásica), para que un tenant ya existente pueda confirmar en qué
+  // modo está sin tener que adivinar.
+  function aplicarGiroConfigCard() {
+    if (!els.configGiroNombre) return;
+    const giro = SOPORTE_GIROS.find((g) => g.valor === tenantModoVenta);
+    els.configGiroNombre.textContent = giro ? giro.etiqueta : tenantModoVenta;
+  }
+  if (els.btnConfigGiroCambiar) {
+    els.btnConfigGiroCambiar.addEventListener('click', (e) => {
+      // El modal de Configuraciones es un overlay propio — el panel de
+      // soporte vive anclado al header, detrás de ese overlay, así que
+      // hay que cerrar Configuraciones primero (mismo criterio que
+      // cualquier acción que mande a otra superficie fuera del modal).
+      // `stopPropagation` es obligatorio — mismo bug/fix ya documentado
+      // en el banner de Inventarios (punto 542): sin esto, el listener
+      // global `document.addEventListener('click', () => soporteCerrarPanel())`
+      // cierra el panel en el mismo tick en que se acaba de abrir.
+      e.stopPropagation();
+      cerrarConfigModal();
       if (!els.soportePanel.classList.contains('is-open')) soporteAbrirPanel();
       soporteMostrarSelectorGiro();
     });
