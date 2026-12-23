@@ -34268,7 +34268,14 @@ del tenant `panes` regresado a `'producto'` (se había forzado a
 (`SKU MED-PARA-500`, "Paracetamol 500mg") borrado de
 `tenant_panes.productos`/`existencias`/`movimientos_inventario`.
 
-**Estado**: implementado y verificado funcionalmente en local — **sin
-desplegar a producción**, pendiente de autorización explícita del
-usuario para ese paso (mismo criterio que todo el resto de esta
-conversación).
+**Estado**: implementado, verificado funcionalmente en local y
+**desplegado a producción el mismo día** (autorización explícita del
+usuario) — deploy chico, solo `frontend` (sin tocar esquema/BD, mismo
+criterio que el punto 541): backup fresco de ambas bases antes de
+tocar código (`control-`/`primary-20261223-035226.sql`, ambos con
+tamaño real), `git archive HEAD -- frontend` subido y extraído,
+checksums de `admin.html`/`admin.js`/`admin.css` coincidentes exacto,
+modo mantenimiento durante el rebuild (se desactivó solo al recrear el
+servicio), `docker service update --force clarvo_frontend` convergió
+1/1, `clarvo.mx` respondiendo 200 en `/login` y `/` al terminar, sin
+servicios huérfanos.
