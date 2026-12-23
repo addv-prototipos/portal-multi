@@ -1235,10 +1235,15 @@
     invModalPuntoReordenField: document.getElementById('inv-modal-punto-reorden-field'),
     invModalFechaExpiracion: document.getElementById('inv-modal-fecha-expiracion'),
     invModalFechaExpiracionField: document.getElementById('inv-modal-fecha-expiracion-field'),
-    invModalRequiereReceta: document.getElementById('inv-modal-requiere-receta'),
     invModalRequiereRecetaField: document.getElementById('inv-modal-requiere-receta-field'),
-    invModalVendidoPorPeso: document.getElementById('inv-modal-vendido-por-peso'),
+    btnInvModalRequiereRecetaSi: document.getElementById('btn-inv-modal-requiere-receta-si'),
+    btnInvModalRequiereRecetaNo: document.getElementById('btn-inv-modal-requiere-receta-no'),
     invModalVendidoPorPesoField: document.getElementById('inv-modal-vendido-por-peso-field'),
+    btnInvModalVendidoPorPesoSi: document.getElementById('btn-inv-modal-vendido-por-peso-si'),
+    btnInvModalVendidoPorPesoNo: document.getElementById('btn-inv-modal-vendido-por-peso-no'),
+    invGiroBanner: document.getElementById('inv-giro-banner'),
+    invGiroBannerNombre: document.getElementById('inv-giro-banner-nombre'),
+    btnInvGiroBannerCambiar: document.getElementById('btn-inv-giro-banner-cambiar'),
     invModalEstado: document.getElementById('inv-modal-estado'),
     invModalProveedor: document.getElementById('inv-modal-proveedor'),
     invModalNotas: document.getElementById('inv-modal-notas'),
@@ -14464,6 +14469,41 @@
     }
 
     if (esSalon) cargarColaboradoresOrden();
+    aplicarBannerGiroInventarios();
+  }
+
+  // Artifact "¿Dónde cambiar el giro?" opción 5 ("Banner espejo en
+  // Inventarios"): solo los giros que de verdad usan este catálogo en
+  // Ventas (ver la tabla del Artifact — salón queda fuera a propósito,
+  // su uso del catálogo es un toggle de sesión dentro del modal de venta,
+  // no un valor fijo del tenant). Mismo criterio de "un solo chokepoint"
+  // que ya usa aplicarVisibilidadInventarioEnVentas(): se llama desde ahí,
+  // nunca desde un sitio nuevo aparte.
+  const GIROS_BANNER_INVENTARIOS = ['farmacia', 'abarrotes', 'bebidas'];
+  function aplicarBannerGiroInventarios() {
+    if (!els.invGiroBanner) return;
+    const mostrar = GIROS_BANNER_INVENTARIOS.includes(tenantModoVenta);
+    els.invGiroBanner.hidden = !mostrar;
+    if (mostrar && els.invGiroBannerNombre) {
+      const giro = SOPORTE_GIROS.find((g) => g.valor === tenantModoVenta);
+      els.invGiroBannerNombre.textContent = giro ? giro.etiqueta : tenantModoVenta;
+    }
+  }
+  if (els.btnInvGiroBannerCambiar) {
+    els.btnInvGiroBannerCambiar.addEventListener('click', (e) => {
+      // Reusa el panel de soporte y su selector de giro tal cual (misma
+      // conversación/mismo modal de archivado del punto 538) — nunca un
+      // flujo nuevo. Si el panel ya estaba abierto en otra cosa, solo
+      // salta al paso del selector sin reiniciar la conversación.
+      // `stopPropagation` es obligatorio aquí — el mismo patrón que ya usa
+      // `els.btnSoporte` más abajo: sin esto, el listener global de
+      // "cualquier clic cierra el panel" (`document.addEventListener('click',
+      // () => soporteCerrarPanel())`) lo cierra en el mismo tick en que se
+      // acaba de abrir (bug real encontrado probando con clics reales).
+      e.stopPropagation();
+      if (!els.soportePanel.classList.contains('is-open')) soporteAbrirPanel();
+      soporteMostrarSelectorGiro();
+    });
   }
 
   // Catálogo vacío al abrir "Registrar venta" (propuesta elegida: banner
@@ -24587,8 +24627,11 @@
     colapsarCampoInv(els.invModalStockMaximoField, esServicio, animar);
     colapsarCampoInv(els.invModalPuntoReordenField, esServicio, animar);
     colapsarCampoInv(els.invModalFechaExpiracionField, esServicio, animar);
-    colapsarCampoInv(els.invModalRequiereRecetaField, esServicio, animar);
-    colapsarCampoInv(els.invModalVendidoPorPesoField, esServicio, animar);
+    // Artifact "¿Dónde cambiar el giro?" opción 5: además de ocultarse
+    // para "Servicio" (como siempre), ahora también se ocultan si el giro
+    // del tenant no es el que de verdad las usa en "Registrar venta".
+    colapsarCampoInv(els.invModalRequiereRecetaField, esServicio || tenantModoVenta !== 'farmacia', animar);
+    colapsarCampoInv(els.invModalVendidoPorPesoField, esServicio || tenantModoVenta !== 'abarrotes', animar);
     els.invModalUnidadHintServicio.hidden = !esServicio;
     if (els.invModalUnidadLabelTexto) {
       els.invModalUnidadLabelTexto.textContent = esServicio ? '¿Cómo se cobra este servicio?' : 'Unidad de medida';
@@ -24605,6 +24648,34 @@
     els.invModalNombre.placeholder = esServicio ? 'Ej. Consultoría fiscal' : 'Ej. Tornillo M6 25mm';
     els.invModalSku.placeholder = esServicio ? 'Ej. SERV-CONS-01' : 'Ej. TORN-M6-25MM';
   }
+
+  // Sí/No sin default para "Requiere receta"/"Se vende por peso" (Artifact
+  // "¿Dónde cambiar el giro?" opción 5) — `null` significa "sin contestar
+  // todavía", solo posible al DAR DE ALTA (editar un producto existente
+  // siempre llega con `true`/`false` real, ver abrirProductoModal).
+  let inventarioModalRequiereRecetaValor = null;
+  let inventarioModalVendidoPorPesoValor = null;
+
+  function aplicarInvModalSiNo(valor, btnSi, btnNo) {
+    btnSi.classList.toggle('is-active', valor === true);
+    btnSi.setAttribute('aria-selected', String(valor === true));
+    btnNo.classList.toggle('is-active', valor === false);
+    btnNo.setAttribute('aria-selected', String(valor === false));
+  }
+  function aplicarRequiereRecetaValor(valor) {
+    inventarioModalRequiereRecetaValor = valor;
+    aplicarInvModalSiNo(valor, els.btnInvModalRequiereRecetaSi, els.btnInvModalRequiereRecetaNo);
+    setFieldError('inv-modal-requiere-receta', '');
+  }
+  function aplicarVendidoPorPesoValor(valor) {
+    inventarioModalVendidoPorPesoValor = valor;
+    aplicarInvModalSiNo(valor, els.btnInvModalVendidoPorPesoSi, els.btnInvModalVendidoPorPesoNo);
+    setFieldError('inv-modal-vendido-por-peso', '');
+  }
+  els.btnInvModalRequiereRecetaSi.addEventListener('click', () => aplicarRequiereRecetaValor(true));
+  els.btnInvModalRequiereRecetaNo.addEventListener('click', () => aplicarRequiereRecetaValor(false));
+  els.btnInvModalVendidoPorPesoSi.addEventListener('click', () => aplicarVendidoPorPesoValor(true));
+  els.btnInvModalVendidoPorPesoNo.addEventListener('click', () => aplicarVendidoPorPesoValor(false));
 
   function abrirProductoModal(producto) {
     inventarioModalEditando = producto || null;
@@ -24643,8 +24714,8 @@
     els.invModalStockMaximo.value = producto && producto.stock_maximo !== null ? String(producto.stock_maximo) : '';
     els.invModalPuntoReorden.value = producto && producto.punto_reorden !== null ? String(producto.punto_reorden) : '';
     els.invModalFechaExpiracion.value = producto && producto.fecha_expiracion ? producto.fecha_expiracion : '';
-    els.invModalRequiereReceta.checked = Boolean(producto && producto.requiere_receta);
-    els.invModalVendidoPorPeso.checked = Boolean(producto && producto.vendido_por_peso);
+    aplicarRequiereRecetaValor(producto ? Boolean(producto.requiere_receta) : null);
+    aplicarVendidoPorPesoValor(producto ? Boolean(producto.vendido_por_peso) : null);
     els.invModalEstado.value = producto ? producto.estado : 'activo';
     els.invModalProveedor.value = producto ? producto.proveedor_principal || '' : '';
     els.invModalNotas.value = producto ? producto.notas || '' : '';
@@ -24655,7 +24726,7 @@
     els.invModalImagenField.hidden = !producto;
     if (producto) mostrarEstadoImagenProducto(producto);
 
-    ['inv-modal-nombre', 'inv-modal-sku', 'inv-modal-codigo-barras', 'inv-modal-unidad', 'inv-modal-costo', 'inv-modal-precio'].forEach((id) =>
+    ['inv-modal-nombre', 'inv-modal-sku', 'inv-modal-codigo-barras', 'inv-modal-unidad', 'inv-modal-costo', 'inv-modal-precio', 'inv-modal-requiere-receta', 'inv-modal-vendido-por-peso'].forEach((id) =>
       setFieldError(id, '')
     );
     els.invModalErrorGeneral.textContent = '';
@@ -24870,7 +24941,7 @@
       return;
     }
 
-    ['inv-modal-nombre', 'inv-modal-sku', 'inv-modal-codigo-barras', 'inv-modal-unidad', 'inv-modal-costo', 'inv-modal-precio'].forEach((id) =>
+    ['inv-modal-nombre', 'inv-modal-sku', 'inv-modal-codigo-barras', 'inv-modal-unidad', 'inv-modal-costo', 'inv-modal-precio', 'inv-modal-requiere-receta', 'inv-modal-vendido-por-peso'].forEach((id) =>
       setFieldError(id, '')
     );
     els.invModalErrorGeneral.textContent = '';
@@ -24889,6 +24960,17 @@
       setFieldError('inv-modal-unidad', 'Selecciona una unidad.');
       return;
     }
+    // Sí/No obligatorio solo cuando el campo de verdad está visible (tipo
+    // "producto" + el giro que lo usa) — nunca bloquea un giro donde el
+    // campo ni siquiera se muestra.
+    if (inventarioModalTipoSeleccionado === 'producto' && tenantModoVenta === 'farmacia' && inventarioModalRequiereRecetaValor === null) {
+      setFieldError('inv-modal-requiere-receta', 'Contesta si requiere receta médica.');
+      return;
+    }
+    if (inventarioModalTipoSeleccionado === 'producto' && tenantModoVenta === 'abarrotes' && inventarioModalVendidoPorPesoValor === null) {
+      setFieldError('inv-modal-vendido-por-peso', 'Contesta si se vende por peso.');
+      return;
+    }
 
     const payload = {
       nombre,
@@ -24904,8 +24986,8 @@
       stock_maximo: els.invModalStockMaximo.value.trim() || null,
       punto_reorden: els.invModalPuntoReorden.value.trim() || null,
       fecha_expiracion: els.invModalFechaExpiracion.value || null,
-      requiere_receta: els.invModalRequiereReceta.checked,
-      vendido_por_peso: els.invModalVendidoPorPeso.checked,
+      requiere_receta: Boolean(inventarioModalRequiereRecetaValor),
+      vendido_por_peso: Boolean(inventarioModalVendidoPorPesoValor),
       estado: els.invModalEstado.value,
       proveedor_principal: els.invModalProveedor.value.trim() || null,
       notas: els.invModalNotas.value.trim() || null,

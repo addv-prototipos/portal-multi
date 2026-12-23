@@ -3098,6 +3098,24 @@
   cursor: pointer;
 }
 
+/* Inventarios: banner "Catálogo en modo <giro>" (Artifact "¿Dónde cambiar
+   el giro?", opción 5) — mismo lenguaje visual que .orden-info-banner,
+   pero sin el display:none<901px (Inventarios también se usa en tablet). */
+.inv-giro-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  margin: 0 0 18px;
+  background: var(--color-accent-soft);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  font-size: 12.5px;
+  color: var(--color-ink-soft);
+}
+.inv-giro-banner svg { flex-shrink: 0; color: var(--color-accent-dark); }
+.inv-giro-banner strong { color: var(--color-ink); }
+
 /* Tarjeta con borde para agrupar campos relacionados (Pago y entrega /
    Cliente) — mismo lenguaje visual que .orden-inventario-vincular, sin
    duplicar sus reglas exactas por si esa clase cambia por su cuenta. */

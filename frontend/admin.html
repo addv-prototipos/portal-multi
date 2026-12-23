@@ -2398,6 +2398,20 @@
           </div>
         </div>
 
+        <!-- Artifact "¿Dónde cambiar el giro?" opción 5 ("Banner espejo en
+             Inventarios"): visible solo para los giros que de verdad usan
+             este catálogo en Ventas (farmacia/abarrotes/bebidas, ver la
+             tabla del Artifact — salón queda fuera a propósito, su uso del
+             catálogo depende de un toggle de sesión dentro del modal de
+             venta, no de un valor fijo del tenant). "Cambiar" reutiliza
+             100% el selector de giro que ya existe en el asistente de
+             soporte, nunca un flujo nuevo. -->
+        <div class="inv-giro-banner" id="inv-giro-banner" hidden>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/></svg>
+          <span>Catálogo en modo <strong id="inv-giro-banner-nombre"></strong></span>
+          <button type="button" class="orden-info-banner-link" id="btn-inv-giro-banner-cambiar">Cambiar</button>
+        </div>
+
         <div id="inv-kpis-wrap">
         <div class="inv-kpi-group-label inv-kpi-group-label-row inv-kpi-solo-producto">
           <span class="inv-kpi-group-label-left">
@@ -6959,18 +6973,32 @@
             <input type="date" id="inv-modal-fecha-expiracion" />
             <p class="field-hint">Déjalo vacío si el producto no caduca. Cuenta en el indicador "Por vencer" del tablero.</p>
           </div>
-          <!-- Arquitectura A ("Registrar venta" por giro, punto en curso):
-               solo tienen efecto visible en el modal de venta cuando el
-               tenant está en modo 'farmacia'/'abarrotes' — para el resto
-               de los tenants son 2 casillas sin ningún efecto, visibles
-               igual (no vale la pena ocultarlas por giro, son opcionales). -->
-          <div class="field inv-campo-colapsable" id="inv-modal-requiere-receta-field">
-            <label class="checkbox-row"><input type="checkbox" id="inv-modal-requiere-receta" /><span>Requiere receta médica</span></label>
-            <p class="field-hint">Muestra un aviso al vender este producto (giro "Farmacia").</p>
+          <!-- Arquitectura A + Artifact "¿Dónde cambiar el giro?" opción 5
+               ("Banner espejo en Inventarios", punto en curso): ahora SÍ se
+               ocultan por giro — solo tienen efecto real en "Registrar
+               venta" cuando el tenant está en modo 'farmacia'/'abarrotes'
+               respectivamente (ver setInvModalTipo en admin.js), antes se
+               mostraban siempre sin importar el giro. Sí/No sin default
+               (fuerza una respuesta explícita) SOLO al dar de alta — editar
+               un producto que ya tenía un valor guardado respeta ese valor
+               tal cual, nunca lo deja en blanco. -->
+          <div class="field inv-campo-colapsable" id="inv-modal-requiere-receta-field" hidden>
+            <label>Requiere receta médica <span class="required">*</span></label>
+            <div class="view-toggle" role="tablist" aria-label="Requiere receta médica">
+              <button type="button" class="view-toggle-btn" id="btn-inv-modal-requiere-receta-si" role="tab" aria-selected="false">Sí</button>
+              <button type="button" class="view-toggle-btn" id="btn-inv-modal-requiere-receta-no" role="tab" aria-selected="false">No</button>
+            </div>
+            <p class="field-hint">Muestra un aviso al vender este producto.</p>
+            <p class="field-error" id="error-inv-modal-requiere-receta" role="alert"></p>
           </div>
-          <div class="field inv-campo-colapsable" id="inv-modal-vendido-por-peso-field">
-            <label class="checkbox-row"><input type="checkbox" id="inv-modal-vendido-por-peso" /><span>Se vende por peso</span></label>
-            <p class="field-hint">Cambia "Cantidad" por "Peso (kg)" al vender (giro "Abarrotes").</p>
+          <div class="field inv-campo-colapsable" id="inv-modal-vendido-por-peso-field" hidden>
+            <label>Se vende por peso <span class="required">*</span></label>
+            <div class="view-toggle" role="tablist" aria-label="Se vende por peso">
+              <button type="button" class="view-toggle-btn" id="btn-inv-modal-vendido-por-peso-si" role="tab" aria-selected="false">Sí</button>
+              <button type="button" class="view-toggle-btn" id="btn-inv-modal-vendido-por-peso-no" role="tab" aria-selected="false">No</button>
+            </div>
+            <p class="field-hint">Cambia "Cantidad" por "Peso (kg)" al vender.</p>
+            <p class="field-error" id="error-inv-modal-vendido-por-peso" role="alert"></p>
           </div>
           <div class="field">
             <label for="inv-modal-estado">Estado<button type="button" class="campo-ayuda" data-campo="estado" aria-label="Ver ayuda de Estado"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Ayuda</button></label>

@@ -34186,3 +34186,89 @@ subido y extraído, checksums de `admin.html`/`admin.js`/`admin.css`
 coincidentes exacto, modo mantenimiento durante el rebuild (se
 desactivó solo al recrear `frontend`), stack 1/1 y `clarvo.mx`
 respondiendo 200 en `/login` y `/` al terminar.
+
+## Punto 542 — Tercer pendiente del punto 538: selector de giro, opción 5 ("Banner espejo en Inventarios") — implementado local, sin desplegar (22 dic 2026, CERRADO en local)
+
+**Disparador**: el usuario pidió ver los Artifacts con propuestas para
+"¿dónde debería vivir el cambio de giro?" (punto 538 lo dejó resuelto
+solo dentro del asistente de soporte, sin ninguna entrada visible desde
+Inventarios) y, tras revisarlas, escogió la **opción 5**: un banner en
+la parte superior de Inventarios ("Catálogo en modo **Farmacia** —
+Cambiar") que reutiliza 100% el selector de giro ya existente dentro del
+asistente de soporte (`soporteMostrarSelectorGiro()`), sin construir
+ningún flujo nuevo.
+
+**2 decisiones del usuario vía `AskUserQuestion` antes de implementar**:
+1. Los 2 campos de producto que solo tienen efecto real por giro
+   (`requiere_receta` en Farmacia, `vendido_por_peso` en Abarrotes —
+   antes checkboxes opcionales SIEMPRE visibles, sin importar el giro
+   del tenant) pasan a un selector Sí/No **sin default, obligatorio**
+   (fuerza elegir) cuando el giro del tenant los hace relevantes —
+   elegido sobre dejarlos como checkbox opcional o esconderlos del todo.
+2. Productos YA existentes sin el campo definido: **no se tocan**,
+   quedan en su valor actual — sin backfill, sin forzar una
+   re-captura retroactiva.
+
+**Implementado** (`frontend/admin.html`/`admin.css`/`admin.js`, sin
+cambios de backend — los 2 campos y sus columnas ya existían desde
+antes, Arquitectura A):
+- Banner `#inv-giro-banner` (reusa el ícono de "cambiar de giro" y el
+  mismo link `.orden-info-banner-link` ya usado en otros avisos
+  informativos de Inventarios/Ventas) — visible solo para los giros que
+  de verdad usan el catálogo en Ventas: `farmacia`/`abarrotes`/`bebidas`
+  (salón queda fuera a propósito, su uso del catálogo depende de un
+  toggle de sesión dentro del modal de venta, no de un valor fijo del
+  tenant). El botón "Cambiar" llama a
+  `soporteAbrirPanel()` + `soporteMostrarSelectorGiro()` — el MISMO
+  selector de chips del asistente de soporte, nunca una UI nueva.
+- Los 2 campos de "Nuevo producto"/"Editar producto"
+  (`inv-modal-requiere-receta-field`/`inv-modal-vendido-por-peso-field`)
+  pasan de checkbox siempre visible a un par de botones `.view-toggle`
+  Sí/No (mismo patrón visual que "Estado de pago" en CxC), `hidden` por
+  default y solo visibles cuando `tenantModoVenta` coincide con su giro
+  — antes NUNCA se ocultaban por giro, ahora sí (`setInvModalTipo()`).
+- Validación: al dar de alta un producto en el giro relevante sin
+  contestar Sí/No, `guardarProductoInv()` bloquea con
+  `field-error` ("Contesta si requiere receta médica."/"...si se vende
+  por peso.") — nunca permite guardar sin that answer. Al editar un
+  producto ya existente, el valor guardado se pinta tal cual (nunca se
+  fuerza a elegir de nuevo si ya tenía un valor, ni se deja en blanco si
+  tenía `false`).
+
+**Bug encontrado y corregido durante la prueba funcional real** (Chrome
+DevTools MCP, no hipotético): el botón "Cambiar" del banner no abría el
+panel de soporte — `panel.classList.contains('is-open')` volvía a
+`false` justo después del clic. Causa: falta de `e.stopPropagation()`
+en el handler nuevo — hay un listener global ya existente
+(`document.addEventListener('click', () => soporteCerrarPanel())`) que
+cierra el panel ante cualquier clic fuera de él; sin detener la
+propagación, el propio clic del botón burbujeaba hasta `document` en el
+mismo tick y deshacía la apertura al instante. Fix: una línea
+(`e.stopPropagation()`), igual al patrón ya usado por el botón original
+del ícono de soporte (`els.btnSoporte`). Verificado real tras el fix:
+`is-open` se queda puesto.
+
+**Segunda confusión durante la misma prueba, descartada como bug**: tras
+el fix, una captura de pantalla seguía sin mostrar el panel. Investigado
+a fondo (no asumido): el panel en sí ya tenía `opacity:1`,
+`display:flex`, `transform:none` — el problema era que su ancestro
+`#soporte-wrap` tenía `hidden=true`, puesto por
+`cargarEstadoSoporteAsistente()` (`admin.js`) porque la sesión de prueba
+usaba el login **super admin** (`mecanismo:"admin_users"`,
+`soporteDisponible:false` en la respuesta real de
+`GET /api/admin/mi-cuenta`) — el asistente de soporte, por diseño
+preexistente, nunca está disponible para el super admin, solo para
+cuentas reales de un tenant. No es un bug de este punto, es una
+restricción ya existente que simplemente nunca se había cruzado con
+este flujo nuevo en la sesión de prueba.
+
+**Entorno de prueba restaurado**: `control_tenants.tenants.modo_venta`
+del tenant `panes` regresado a `'producto'` (se había forzado a
+`'farmacia'` solo para esta prueba); producto de prueba
+(`SKU MED-PARA-500`, "Paracetamol 500mg") borrado de
+`tenant_panes.productos`/`existencias`/`movimientos_inventario`.
+
+**Estado**: implementado y verificado funcionalmente en local — **sin
+desplegar a producción**, pendiente de autorización explícita del
+usuario para ese paso (mismo criterio que todo el resto de esta
+conversación).
