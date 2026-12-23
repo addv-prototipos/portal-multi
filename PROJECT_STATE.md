@@ -34279,3 +34279,51 @@ modo mantenimiento durante el rebuild (se desactivó solo al recrear el
 servicio), `docker service update --force clarvo_frontend` convergió
 1/1, `clarvo.mx` respondiendo 200 en `/login` y `/` al terminar, sin
 servicios huérfanos.
+
+## Punto 543 — Paso "giro de negocio" en el wizard de onboarding de clarvo-Site, desplegado a producción (22 dic 2026, CERRADO)
+
+**Disparador**: el usuario preguntó por qué el cambio de giro solo vive
+en Inventarios (punto 542) y recordó que el giro también se captura en
+el Onboarding (`clarvo-Site`, repo hermano en `D:\srv\clarvo-Site`) —
+pidió desplegar ese sitio a Vultr.
+
+**Hallazgo al revisar**: el repo `clarvo-Site` ya tenía, SIN COMMITEAR,
+un paso nuevo completo "¿Cuál es el giro de tu negocio?" (`PasoGiro`,
+paso 3 de 6, entre "Datos de tu empresa" y "Configura tu panel admin")
+en `src/components/onboarding/OnboardingModal.tsx` — trabajo de otra
+sesión que nunca llegó a commitearse. El backend que lo recibe
+(`control/utils/onboardingBorrador.js`, columna `giro_negocio`,
+`control/utils/onboardingConversion.js` que lo pasa como `modoVenta` al
+crear el tenant real) **ya estaba commiteado y en producción desde el
+punto 534/540** — solo faltaba el paso de UI en el sitio público.
+
+**Verificado antes de desplegar** (no asumido):
+- `npm run build` real compila sin errores.
+- Flujo completo probado con Chrome DevTools MCP contra el stack local
+  (`localhost:4321` + `localhost:8088`): Plan → Empresa → **Giro**
+  (6 opciones + "No estoy seguro/decidir después") → se confirma con la
+  llamada real `PUT /api/public/onboarding/borrador/:token` —
+  respuesta real `{"giroNegocio":"farmacia", ...}`, persistido
+  correctamente antes de avanzar a "Configura tu panel admin".
+- Borrador de prueba (`prueba-giro-test-sa`) borrado de
+  `control_tenants.onboarding_borradores` al terminar.
+
+**Commiteado** (`8395ca2`, rama `sitioOficial`): solo los 4 archivos
+relacionados (`OnboardingModal.tsx`, `onboardingApi.ts`, `market.md`
+—agrega el ítem 17 "Clarvo se ve diferente según tu giro"—,
+`docs/giros-de-negocio.md` nuevo) — se dejaron fuera a propósito
+cambios ajenos ya presentes en el working tree (`.claude/helpers/*`,
+`.claude-flow/policy/`, `package-lock.json`), sin relación con esta
+feature.
+
+**Desplegado a producción**: `clarvo-Site` corre APARTE del Swarm
+(`docker compose` normal, contenedor `clarvo-site-web`,
+`/opt/clarvo-site` en el VPS, puerto loopback 8090) — `git archive HEAD`
+subido y extraído SOBRE el directorio existente (nunca `rm -rf`, para no
+borrar el `.env` real, que está gitignored y nunca viaja en el archive),
+checksum de `OnboardingModal.tsx` coincidente exacto, `.env` confirmado
+intacto antes de reconstruir. `./actualizar.sh` (build + recreate,
+script ya existente en el repo) — `/health` respondió OK,
+`https://clarvo.mx/` 200, y el bundle nuevo
+(`_astro/OnboardingModal.*.js`) confirmado con `giroNegocio` adentro vía
+`docker exec grep`.
