@@ -34386,7 +34386,13 @@ real del backend y revertida al hash original al terminar):
   negocio está en modo \"Vista clásica (Producto)\". Sí — el modal de
   \"Registrar venta\" se adapta según el giro..."*
 
-**Estado**: implementado y verificado funcionalmente en local — **sin
-desplegar a producción**, pendiente de autorización explícita del
-usuario para ese paso (mismo criterio que todo el resto de esta
-conversación).
+**Estado**: implementado, verificado funcionalmente en local y
+**desplegado a producción el mismo día** (autorización explícita del
+usuario) — deploy chico, solo `frontend` (sin tocar esquema/BD, mismo
+criterio que los puntos 541/542): backup fresco de ambas bases
+(`control-`/`primary-20261223-171919.sql`, ambos con tamaño real),
+`git archive HEAD -- frontend` subido y extraído, checksums de
+`admin.html`/`admin.js` coincidentes exacto, modo mantenimiento durante
+el rebuild, `docker service update --force clarvo_frontend` convergió
+1/1, `clarvo.mx` respondiendo 200 en `/login` y `/` al terminar, sin
+servicios huérfanos.
