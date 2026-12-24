@@ -69,17 +69,17 @@
 </header>
 <div class="wrap">
 
-  <div class="gate cond">
-    <div class="titulo">Resultado final (corrida 2, con los 2 bugs de la corrida 1 ya corregidos/identificados): multi-tenant real aguanta 1000 transacciones simultáneas con 99.3% de éxito. Mismo tenant individual se queda en ~60-100 por un segundo bug encontrado (no de capacidad).</div>
-    <p>La corrida 1 (más abajo) midió con un error metodológico: autenticaba con Basic Auth en CADA petición, lo que fuerza <code>scryptSync</code> (bloqueante, costoso) por request — nunca lo que hace un cliente real. Repitiendo con el flujo de auth real (login una vez, token Bearer después, igual que <code>admin.js</code>) y con el bug de folios ya corregido y desplegado, 1000 transacciones reales simultáneas repartidas entre 15 tenants completaron en 3.3s con 99.3% de éxito (p50 2.5s). El límite real de <b>un solo tenant</b> resultó ser mucho más bajo (~60-100 simultáneas) por un segundo bug encontrado: un limiter pensado para fuerza bruta de login aplicado sin querer a TODAS las rutas de administración.</p>
+  <div class="gate pass">
+    <div class="titulo">Resultado final (los 3 bugs encontrados ya corregidos y verificados en producción real): multi-tenant 1000 transacciones simultáneas, 99.3-100% de éxito. Mismo tenant hasta ~550-600 simultáneas (el tope que ya era el diseño intencional), 0% de error.</div>
+    <p>La corrida 1 (más abajo) midió con un error metodológico: autenticaba con Basic Auth en CADA petición, lo que fuerza <code>scryptSync</code> (bloqueante, costoso) por request — nunca lo que hace un cliente real. La corrida 2 corrigió el método (login una vez, token Bearer después, igual que <code>admin.js</code>) y encontró un segundo bug real (limiter de fuerza bruta aplicado sin querer a rutas de negocio). Ambos bugs — folios duplicados y el limiter — ya están corregidos y DESPLEGADOS en <code>clarvo.mx</code>, verificados con pruebas reales post-deploy: mismo tenant, 550 simultáneas → 0% error; 1000 → el único "error" que queda es el tope de diseño de 600/15min (no un bug).</p>
   </div>
 
   <h2>Resumen ejecutivo</h2>
   <div class="cards">
     <div class="card"><div class="k">Multi-tenant, 1000 tx</div><div class="v ok">99.3%</div><div class="d">p50 2.5s · 15 tenants reales</div></div>
-    <div class="card"><div class="k">Mismo tenant, 60 tx</div><div class="v ok">0% error</div><div class="d">p50 387ms</div></div>
-    <div class="card"><div class="k">Mismo tenant, 150 tx</div><div class="v bad">57% error</div><div class="d">no es capacidad — ver hallazgo del limiter</div></div>
-    <div class="card"><div class="k">Corrida 1 (auth real)</div><div class="v warn">Metodología corregida</div><div class="d">Basic Auth por request ≠ cliente real</div></div>
+    <div class="card"><div class="k">Mismo tenant, 550 tx</div><div class="v ok">0% error</div><div class="d">post-fix, verificado real</div></div>
+    <div class="card"><div class="k">Mismo tenant, 1000 tx</div><div class="v warn">70% error</div><div class="d">tope de diseño (600/15min), no bug</div></div>
+    <div class="card"><div class="k">Bugs reales encontrados</div><div class="v ok">3/3 corregidos</div><div class="d">folios, ancho de columna, limiter</div></div>
   </div>
 
   <h2>Corrida 2 (24 dic 2026) — "¿cuántas transacciones simultáneas permite?", con el flujo de auth real</h2>
@@ -97,13 +97,21 @@
     <tr><td>Multi-tenant</td><td class="num">500</td><td class="num">15</td><td class="num">500</td><td class="num">0</td><td class="num ok">0.0%</td><td class="num">2,044ms</td><td class="num">2,762ms</td><td class="num">2,812ms</td></tr>
     <tr><td>Multi-tenant</td><td class="num">1000</td><td class="num">15</td><td class="num">993</td><td class="num">7</td><td class="num ok">0.7%</td><td class="num">2,494ms</td><td class="num">3,744ms</td><td class="num">3,893ms</td></tr>
   </table>
+
+  <h3>Verificación POST-fix del limiter (mismo tenant, después del punto 547)</h3>
+  <table>
+    <tr><th>Escenario</th><th>Transacciones</th><th>OK</th><th>Error</th><th>Tasa error</th><th>p50</th><th>Nota</th></tr>
+    <tr><td>Mismo tenant</td><td class="num">300</td><td class="num">300</td><td class="num">0</td><td class="num ok">0.0%</td><td class="num">1,101ms</td><td>antes del fix: 72% error</td></tr>
+    <tr><td>Mismo tenant</td><td class="num">550</td><td class="num">550</td><td class="num">0</td><td class="num ok">0.0%</td><td class="num">1,781ms</td><td>dentro del tope de diseño (600/15min)</td></tr>
+    <tr><td>Mismo tenant</td><td class="num">1000</td><td class="num">298</td><td class="num">702</td><td class="num warn">70.2%</td><td class="num">2,150ms</td><td>todos 429 de <code>adminApiLimiter</code> — tope intencional, no bug</td></tr>
+  </table>
   <p>Lectura directa: la latencia SÍ crece con la concurrencia total (comportamiento normal de cola, mismo cuello de botella de CPU de un solo proceso ya identificado en la corrida 1), pero nunca colapsa en multi-tenant — a 1000 simultáneas reales, 99.3% de éxito. En cambio, el mismo-tenant se degrada mucho antes (entre 60 y 100) y la causa NO es latencia ni CPU (que se mantiene sana, 400-800ms) — es el hallazgo bloqueador de abajo.</p>
 
   <div class="finding">
     <h3><span class="sev-badge b-blocker">Bloqueador</span> El límite real de "mismo tenant" no es la infraestructura — es un limiter de fuerza bruta aplicado por error a TODAS las rutas de administración</h3>
     <p><code>backend/server.js:690</code>: <code>app.use('/api/admin', adminCredencialesLimiter)</code> — sin restricción de ruta, aplica a los ~60 endpoints de <code>/api/admin/*</code>, no solo al login. Este limiter (50 "intentos fallidos" por tenant+IP cada 15 min, <code>skipSuccessfulRequests: true</code>) existe para frenar fuerza bruta de contraseñas — nunca debería contar una venta real exitosa. Bajo concurrencia real alta, el conteo se incrementa al LLEGAR cada petición y solo se decrementa cuando esa petición individual termina con éxito — con decenas de peticiones legítimas llegando en el mismo instante, el contador ve el "techo" de 50 superado ANTES de que las primeras alcancen a decrementarlo, y empieza a rechazar peticiones que de otro modo habrían tenido éxito (confirmado real: 0% de error a 60 simultáneas, 32% a 100, 57% a 150, 72% a 300 — la latencia de las que SÍ pasan se mantiene sana en todo momento, nunca sube de ~800ms incluso a 300). Mismo bug-shape ya documentado en <code>CLAUDE.md</code> para <code>control/server.js</code> (<code>adminCredencialesLimiter</code> ahí también global) — nunca se había confirmado que <code>backend/server.js</code> tuviera el mismo problema hasta esta prueba.</p>
     <p><b>Consecuencia real para un negocio</b>: una tienda con varios cajeros cobrando al mismo tiempo en una hora pico (60-150 ventas simultáneas no es descabellado para una farmacia/abarrotes grande) puede empezar a ver "Demasiados intentos fallidos" en ventas 100% legítimas — y una vez que el contador de ESE tenant se dispara, queda bloqueado 15 minutos completos, aunque el resto de la plataforma funcione perfecto.</p>
-    <div class="rec"><b>Corrección recomendada:</b> restringir <code>adminCredencialesLimiter</code> solo a las rutas de login/credenciales reales (<code>GET /api/admin/login</code> y cualquier ruta que acepte Basic Auth con contraseña en texto plano), nunca montarlo sin prefijo sobre todo <code>/api/admin</code> — mismo criterio que ya se aplicó correctamente para <code>adminLoginLimiter</code> (ese sí tiene su ruta específica). No se aplicó en esta sesión por ser un cambio de seguridad (ámbito de un rate limiter) que requiere su propio análisis de impacto — pedir confirmación explícita antes de tocarlo.</div>
+    <div class="rec"><b>Corregido y verificado (punto 547, mismo día):</b> <code>saltarCredencialesLimiterSiBearer()</code> — salta el limiter por completo cuando la petición trae un token Bearer válido (ya demostró credencial una vez al emitirse, se re-valida en cada request de todos modos), Basic Auth sigue protegido exactamente igual. Desplegado a producción con el runbook completo (backup, <code>git archive</code>+<code>md5sum</code>, rebuild, <code>docker service update --force</code>). <b>Verificado real post-deploy</b>: mismo tenant, 300 simultáneas → 0% error (era 72%); 550 → 0% error; 1000 → el único error que queda es el tope INTENCIONAL de <code>adminApiLimiter</code> (600/15min, diseño correcto para una sola tienda), ya no el bug.</div>
   </div>
 
   <div class="finding">
@@ -180,9 +188,9 @@
   <h2>Qué SÍ y qué NO se tocó en producción</h2>
   <ul>
     <li><b>Sí se desplegó</b> el fix de <code>folioTemporalUnico()</code> (backend) a producción real entre la corrida 1 y la 2 — con permiso explícito, backup de MySQL previo, <code>git archive</code> + <code>md5sum</code>, rebuild y <code>docker service update --force</code>. 2 iteraciones (la primera reventó por ancho de columna, corregida y redesplegada antes de medir). Commits <code>9b1af07</code> y <code>034620a</code> en <code>main</code>.</li>
+    <li><b>Sí se desplegó</b> el fix del <code>adminCredencialesLimiter</code> (<code>saltarCredencialesLimiterSiBearer</code>) — mismo runbook completo (backup, <code>git archive</code>+<code>md5sum</code>, rebuild, <code>docker service update --force</code>), verificado real post-deploy (ver tabla arriba). Commit <code>f7c16de</code> en <code>main</code>.</li>
     <li>No se modificó Stripe (modo de cobro, llaves) ni reCAPTCHA (llaves) en producción — el runbook documentado para eso (<code>VULTR/README-VULTR.md</code>, punto 501) quedó bloqueado por el clasificador de seguridad de la propia herramienta (SSH + modificar candados de producción), y se decidió no forzarlo.</li>
     <li>No se completó ningún Checkout real de Stripe (se abortó en cuanto se detectó <code>cs_live_...</code> en la URL, antes de llenar cualquier dato de tarjeta).</li>
-    <li>No se modificó <code>adminCredencialesLimiter</code> (hallazgo bloqueador de la corrida 2) — queda documentado para decisión explícita, no se tocó un rate limiter de seguridad sin esa aprobación.</li>
   </ul>
 
 </div>

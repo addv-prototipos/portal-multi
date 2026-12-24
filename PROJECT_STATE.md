@@ -34537,3 +34537,27 @@ Reporte completo actualizado con esta corrida (tabla de resultados,
 hallazgos, evidencia): `calidad/pruebasEstres.html`. 21 tenants de prueba
 (`estrestx1224-*`) creados y eliminados en el mismo ejercicio, confirmado
 limpio (`GET /api/control/tenants?q=estrestx1224` → 0 resultados).
+
+## Punto 547 (24 dic 2026, CERRADO) — Fix del adminCredencialesLimiter + verificación real
+
+Corrección del hallazgo bloqueador del punto 546: `backend/server.js`
+ahora salta `adminCredencialesLimiter` por completo cuando la petición
+viene autenticada con `Authorization: Bearer` (token de sesión ya válido,
+nunca manda contraseña) — `saltarCredencialesLimiterSiBearer()`, montada
+en el mismo punto donde antes iba el limiter directo. Basic Auth sigue
+exactamente igual de protegido contra fuerza bruta en los ~60 endpoints,
+sin ningún cambio. `node --check` limpio, suite 1479/1480 (mismo flaky
+preexistente de `crm.test.js`, confirmado no relacionado corriendo el
+archivo aislado antes y después del cambio).
+
+Desplegado a producción (backup de MySQL previo, `git archive` +
+`md5sum`, rebuild, `docker service update --force` de `backend` y
+`frontend` — commit `f7c16de`). **Verificado real post-deploy**: mismo
+tenant, 300 simultáneas → 0% error (antes del fix: 72%); 550 simultáneas
+→ 0% error, p50 1.78s; 1000 simultáneas → 70% de error, pero ahora por el
+tope INTENCIONAL de `adminApiLimiter` (600/15min por tenant+IP, diseño
+correcto para el volumen real de una sola tienda), no por el bug. El
+límite real de "mismo tenant" quedó donde debía estar desde el diseño
+original: ~600 transacciones/15min, sin falsos rechazos por debajo de
+eso. 2 tenants de verificación (`verifica1224`, `verifica1224b`) creados
+y eliminados en el mismo ejercicio.
