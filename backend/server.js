@@ -2623,8 +2623,15 @@ function generarFolio(id) {
 // 1000 clientes concurrentes) — nunca hace falta volumen artificial para
 // que ocurra, basta con 2 cajeros cobrando al mismo tiempo. Cada llamada
 // debe ser única, nunca el mismo valor para dos inserciones distintas.
+// EXACTO 10 caracteres hex (crypto.randomBytes(5)) a propósito: la
+// columna más angosta de las 4 que usan este placeholder es
+// folios_conciliacion.folio VARCHAR(10) — un primer intento con prefijo
+// "TEMP-" + timestamp reventó real en producción con "Data too long for
+// column 'numero_compra'" en cuanto se desplegó (24 dic 2026), detectado
+// de inmediato re-corriendo la misma prueba de carga. Nunca alargar este
+// formato sin revisar el ancho de las 4 columnas primero.
 function folioTemporalUnico() {
-  return `TEMP-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  return crypto.randomBytes(5).toString('hex');
 }
 
 // Identificador único de cada orden de compra ("No. Compra"), mismo
