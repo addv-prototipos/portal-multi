@@ -686,8 +686,36 @@ function requireOrigenPropio(req, res, next) {
   next();
 }
 
+// Punto 546/547 (24 dic 2026, bug real encontrado en prueba de carga):
+// adminCredencialesLimiter existe para frenar fuerza bruta de
+// CONTRASEÑA — Basic Auth manda credenciales en cada petición, así que
+// cualquiera de los ~60 endpoints sirve para probarlas, de ahí que esté
+// montado sin restringir ruta (a propósito, ver el comentario original
+// de arriba). Un request con Bearer (token de sesión YA emitido tras un
+// login válido, sin contraseña en el header) nunca es un intento de
+// adivinar una contraseña — aplicarle el mismo candado de "intentos
+// fallidos" daña tráfico de negocio legítimo bajo concurrencia real: el
+// contador de `skipSuccessfulRequests` se incrementa al LLEGAR cada
+// petición y solo se decrementa si termina en éxito, así que con muchas
+// peticiones Bearer simultáneas (varios cajeros cobrando a la vez en un
+// mismo tenant) el techo de 50 se ve superado antes de que las primeras
+// alcancen a decrementarlo, y rechaza ventas 100% legítimas con
+// "Demasiados intentos fallidos" (confirmado real: 0% de error a 60
+// simultáneas, 32% a 100, 57% a 150, 72% a 300 — la latencia de las que
+// sí pasan nunca sube de ~1.7s, no es un problema de capacidad). Fix:
+// Bearer se salta este limiter por completo (ya demostró una credencial
+// válida al emitirse el token, y se re-valida en cada petición contra
+// ADMIN_USERS/la BD de todos modos — ver requireAdminAuth); Basic Auth
+// sigue exactamente igual de protegido en los ~60 endpoints, sin ningún
+// cambio de comportamiento.
+function saltarCredencialesLimiterSiBearer(req, res, next) {
+  const header = req.headers.authorization || '';
+  if (header.startsWith('Bearer ')) return next();
+  return adminCredencialesLimiter(req, res, next);
+}
+
 app.use('/api/admin', requireOrigenPropio);
-app.use('/api/admin', adminCredencialesLimiter);
+app.use('/api/admin', saltarCredencialesLimiterSiBearer);
 
 // Segmento 7 (seguridad multi-tenant): auditoría de uso de las rutas
 // admin — quién (actor + mecanismo: admin_users/fallback_admin/perfil_bd),
