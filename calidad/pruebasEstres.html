@@ -65,23 +65,54 @@
 <body>
 <header>
   <h1>Prueba de carga/estrés — producción real (clarvo.mx)</h1>
-  <div class="sub">23 dic 2026 · ejecutada contra el ambiente de producción real en Vultr (no local/mock) · tenants de prueba creados y eliminados en el mismo ejercicio</div>
+  <div class="sub">23-24 dic 2026 · ejecutada contra el ambiente de producción real en Vultr (no local/mock) · 2 corridas (corrida 1: tráfico mixto con un error metodológico corregido en la corrida 2) · 35 tenants de prueba creados y eliminados en el mismo ejercicio</div>
 </header>
 <div class="wrap">
 
-  <div class="gate fail">
-    <div class="titulo">Resultado: NO soporta 1000 clientes operando simultáneamente hoy</div>
-    <p>A 100 clientes concurrentes el servicio sigue respondiendo (0% de error) pero la latencia ya se dispara ~10×. A 1000 concurrentes, 78.5% de las peticiones fallan. El cuello de botella real es un solo proceso Node (contenedor <code>backend</code>, un núcleo) saturado al 100% de CPU — no la base de datos, que se mantuvo holgada en todo momento. Además se encontró un bug real de condición de carrera (folios duplicados) que revienta bajo concurrencia real, con o sin 1000 usuarios.</p>
+  <div class="gate cond">
+    <div class="titulo">Resultado final (corrida 2, con los 2 bugs de la corrida 1 ya corregidos/identificados): multi-tenant real aguanta 1000 transacciones simultáneas con 99.3% de éxito. Mismo tenant individual se queda en ~60-100 por un segundo bug encontrado (no de capacidad).</div>
+    <p>La corrida 1 (más abajo) midió con un error metodológico: autenticaba con Basic Auth en CADA petición, lo que fuerza <code>scryptSync</code> (bloqueante, costoso) por request — nunca lo que hace un cliente real. Repitiendo con el flujo de auth real (login una vez, token Bearer después, igual que <code>admin.js</code>) y con el bug de folios ya corregido y desplegado, 1000 transacciones reales simultáneas repartidas entre 15 tenants completaron en 3.3s con 99.3% de éxito (p50 2.5s). El límite real de <b>un solo tenant</b> resultó ser mucho más bajo (~60-100 simultáneas) por un segundo bug encontrado: un limiter pensado para fuerza bruta de login aplicado sin querer a TODAS las rutas de administración.</p>
   </div>
 
   <h2>Resumen ejecutivo</h2>
   <div class="cards">
-    <div class="card"><div class="k">Niveles probados</div><div class="v">10 / 100 / 1000</div><div class="d">clientes concurrentes reales</div></div>
-    <div class="card"><div class="k">Error a 10</div><div class="v ok">0%</div><div class="d">p50 354ms</div></div>
-    <div class="card"><div class="k">Error a 100</div><div class="v ok">0%</div><div class="d">p50 2.16s · p99 15.8s</div></div>
-    <div class="card"><div class="k">Error a 1000</div><div class="v bad">78.5%</div><div class="d">3,298 conexiones rotas, 247 errores 500 reales</div></div>
-    <div class="card"><div class="k">Cuello de botella</div><div class="v warn">CPU backend</div><div class="d">1 proceso Node a ~105% CPU, MySQL en &lt;10%</div></div>
+    <div class="card"><div class="k">Multi-tenant, 1000 tx</div><div class="v ok">99.3%</div><div class="d">p50 2.5s · 15 tenants reales</div></div>
+    <div class="card"><div class="k">Mismo tenant, 60 tx</div><div class="v ok">0% error</div><div class="d">p50 387ms</div></div>
+    <div class="card"><div class="k">Mismo tenant, 150 tx</div><div class="v bad">57% error</div><div class="d">no es capacidad — ver hallazgo del limiter</div></div>
+    <div class="card"><div class="k">Corrida 1 (auth real)</div><div class="v warn">Metodología corregida</div><div class="d">Basic Auth por request ≠ cliente real</div></div>
   </div>
+
+  <h2>Corrida 2 (24 dic 2026) — "¿cuántas transacciones simultáneas permite?", con el flujo de auth real</h2>
+  <p>Pregunta directa del usuario tras la corrida 1: ¿cuántas transacciones simultáneas soporta, en el mismo tenant y entre varios tenants? Antes de responder, se corrigió el método: la corrida 1 autenticaba con <code>Authorization: Basic</code> en cada una de las ~4 llamadas por "sesión" — eso dispara <code>crypto.scryptSync()</code> (ver <code>backend/utils/auth.js:198</code>), una función deliberadamente costosa y <b>síncrona/bloqueante</b> para toda la app Node, en CADA petición. Un cliente real (<code>admin.js</code>) hace esto UNA vez al entrar y después manda el token de sesión (<code>X-Admin-Session-Token</code>, HMAC, barato) en cada petición siguiente — la corrida 1 medía la capacidad de "1000 logins/segundo", no de "1000 transacciones/segundo".</p>
+  <p><b>Primero se desplegó a producción</b> el fix de folios de la corrida 1 (<code>folioTemporalUnico()</code>, los 4 sitios) — con backup previo de MySQL, <code>git archive</code> + verificación por <code>md5sum</code>, rebuild y <code>docker service update --force</code> de <code>backend</code> y <code>frontend</code>, igual que cualquier deploy real a este stack. El primer intento de despliegue expuso un bug nuevo (ver hallazgo abajo) del propio fix, corregido y redesplegado antes de medir.</p>
+
+  <table>
+    <tr><th>Escenario</th><th>Transacciones</th><th>Tenants</th><th>OK</th><th>Error</th><th>Tasa error</th><th>p50</th><th>p99</th><th>Máx</th></tr>
+    <tr><td>Mismo tenant</td><td class="num">50</td><td class="num">1</td><td class="num">50</td><td class="num">0</td><td class="num ok">0.0%</td><td class="num">389ms</td><td class="num">439ms</td><td class="num">439ms</td></tr>
+    <tr><td>Mismo tenant</td><td class="num">60</td><td class="num">1</td><td class="num">60</td><td class="num">0</td><td class="num ok">0.0%</td><td class="num">387ms</td><td class="num">455ms</td><td class="num">455ms</td></tr>
+    <tr><td>Mismo tenant</td><td class="num">100</td><td class="num">1</td><td class="num">68</td><td class="num">32</td><td class="num warn">32.0%</td><td class="num">440ms</td><td class="num">564ms</td><td class="num">564ms</td></tr>
+    <tr><td>Mismo tenant</td><td class="num">150</td><td class="num">1</td><td class="num">64</td><td class="num">86</td><td class="num bad">57.3%</td><td class="num">621ms</td><td class="num">797ms</td><td class="num">804ms</td></tr>
+    <tr><td>Mismo tenant</td><td class="num">300</td><td class="num">1</td><td class="num">84</td><td class="num">216</td><td class="num bad">72.0%</td><td class="num">755ms</td><td class="num">1,701ms</td><td class="num">1,729ms</td></tr>
+    <tr><td>Multi-tenant</td><td class="num">150</td><td class="num">15</td><td class="num">150</td><td class="num">0</td><td class="num ok">0.0%</td><td class="num">618ms</td><td class="num">764ms</td><td class="num">773ms</td></tr>
+    <tr><td>Multi-tenant</td><td class="num">500</td><td class="num">15</td><td class="num">500</td><td class="num">0</td><td class="num ok">0.0%</td><td class="num">2,044ms</td><td class="num">2,762ms</td><td class="num">2,812ms</td></tr>
+    <tr><td>Multi-tenant</td><td class="num">1000</td><td class="num">15</td><td class="num">993</td><td class="num">7</td><td class="num ok">0.7%</td><td class="num">2,494ms</td><td class="num">3,744ms</td><td class="num">3,893ms</td></tr>
+  </table>
+  <p>Lectura directa: la latencia SÍ crece con la concurrencia total (comportamiento normal de cola, mismo cuello de botella de CPU de un solo proceso ya identificado en la corrida 1), pero nunca colapsa en multi-tenant — a 1000 simultáneas reales, 99.3% de éxito. En cambio, el mismo-tenant se degrada mucho antes (entre 60 y 100) y la causa NO es latencia ni CPU (que se mantiene sana, 400-800ms) — es el hallazgo bloqueador de abajo.</p>
+
+  <div class="finding">
+    <h3><span class="sev-badge b-blocker">Bloqueador</span> El límite real de "mismo tenant" no es la infraestructura — es un limiter de fuerza bruta aplicado por error a TODAS las rutas de administración</h3>
+    <p><code>backend/server.js:690</code>: <code>app.use('/api/admin', adminCredencialesLimiter)</code> — sin restricción de ruta, aplica a los ~60 endpoints de <code>/api/admin/*</code>, no solo al login. Este limiter (50 "intentos fallidos" por tenant+IP cada 15 min, <code>skipSuccessfulRequests: true</code>) existe para frenar fuerza bruta de contraseñas — nunca debería contar una venta real exitosa. Bajo concurrencia real alta, el conteo se incrementa al LLEGAR cada petición y solo se decrementa cuando esa petición individual termina con éxito — con decenas de peticiones legítimas llegando en el mismo instante, el contador ve el "techo" de 50 superado ANTES de que las primeras alcancen a decrementarlo, y empieza a rechazar peticiones que de otro modo habrían tenido éxito (confirmado real: 0% de error a 60 simultáneas, 32% a 100, 57% a 150, 72% a 300 — la latencia de las que SÍ pasan se mantiene sana en todo momento, nunca sube de ~800ms incluso a 300). Mismo bug-shape ya documentado en <code>CLAUDE.md</code> para <code>control/server.js</code> (<code>adminCredencialesLimiter</code> ahí también global) — nunca se había confirmado que <code>backend/server.js</code> tuviera el mismo problema hasta esta prueba.</p>
+    <p><b>Consecuencia real para un negocio</b>: una tienda con varios cajeros cobrando al mismo tiempo en una hora pico (60-150 ventas simultáneas no es descabellado para una farmacia/abarrotes grande) puede empezar a ver "Demasiados intentos fallidos" en ventas 100% legítimas — y una vez que el contador de ESE tenant se dispara, queda bloqueado 15 minutos completos, aunque el resto de la plataforma funcione perfecto.</p>
+    <div class="rec"><b>Corrección recomendada:</b> restringir <code>adminCredencialesLimiter</code> solo a las rutas de login/credenciales reales (<code>GET /api/admin/login</code> y cualquier ruta que acepte Basic Auth con contraseña en texto plano), nunca montarlo sin prefijo sobre todo <code>/api/admin</code> — mismo criterio que ya se aplicó correctamente para <code>adminLoginLimiter</code> (ese sí tiene su ruta específica). No se aplicó en esta sesión por ser un cambio de seguridad (ámbito de un rate limiter) que requiere su propio análisis de impacto — pedir confirmación explícita antes de tocarlo.</div>
+  </div>
+
+  <div class="finding">
+    <h3><span class="sev-badge b-major">Importante</span> El primer intento de desplegar el fix de folios reventó por el ancho de columna — encontrado al re-correr la prueba, no antes</h3>
+    <p>El placeholder inicial (<code>TEMP-&lt;timestamp&gt;-&lt;random&gt;</code>, ~27 caracteres) se desplegó a producción y de inmediato generó un error NUEVO y real: <code>Error: Data too long for column 'numero_compra'</code> — la columna más angosta de las 4 afectadas es <code>folios_conciliacion.folio VARCHAR(10)</code>. Corregido a <code>crypto.randomBytes(5).toString('hex')</code> (exactos 10 caracteres), redesplegado, confirmado limpio. Ninguna prueba unitaria lo detectó porque los mocks no validan el ancho real de columna de MySQL — solo una prueba funcional contra producción real lo expuso.</p>
+    <div class="rec"><b>Lección para cualquier fix futuro de este tipo:</b> antes de generar un valor para una columna <code>VARCHAR(N)</code>, verificar el ancho real de TODAS las columnas que van a recibir ese valor (<code>grep</code> en <code>db.js</code>), no solo la más obvia.</div>
+  </div>
+
+
 
   <h2>Qué se probó y qué NO (alcance real)</h2>
   <p>Se ejecutó contra <b>clarvo.mx real</b> (Vultr, Docker Swarm de un nodo), nunca contra un entorno local/mock. Dos fases:</p>
@@ -144,18 +175,19 @@
   </table>
 
   <h2>Limpieza realizada</h2>
-  <p>Los 14 tenants de prueba (<code>estrescarga1223-*</code>) se dieron de baja y se eliminaron de forma definitiva al terminar, vía las mismas 2 rutas reales que usa un operador (<code>/api/control/tenants/:slug/baja</code> + <code>.../eliminar</code>). Confirmado: <code>GET /api/control/tenants?q=estrescarga1223</code> devuelve 0 resultados, y cualquier URL de esos tenants responde <b>404</b> (anti-enumeración real, mismo comportamiento que un slug que nunca existió). No quedó ningún dato de prueba en producción. No se tocó ningún tenant real/de cliente en ningún momento de esta corrida.</p>
+  <p>Los 14 tenants de la corrida 1 (<code>estrescarga1223-*</code>) y los 21 de la corrida 2 (<code>estrestx1224-*</code>) — 35 en total — se dieron de baja y se eliminaron de forma definitiva al terminar cada corrida, vía las mismas 2 rutas reales que usa un operador (<code>/api/control/tenants/:slug/baja</code> + <code>.../eliminar</code>). Confirmado ambas veces: <code>GET /api/control/tenants?q=...</code> devuelve 0 resultados, y cualquier URL de esos tenants responde <b>404</b> (anti-enumeración real, mismo comportamiento que un slug que nunca existió). No quedó ningún dato de prueba en producción. No se tocó ningún tenant real/de cliente en ningún momento de ninguna de las 2 corridas.</p>
 
-  <h2>Qué NO se tocó (alcance de seguridad de esta corrida)</h2>
+  <h2>Qué SÍ y qué NO se tocó en producción</h2>
   <ul>
+    <li><b>Sí se desplegó</b> el fix de <code>folioTemporalUnico()</code> (backend) a producción real entre la corrida 1 y la 2 — con permiso explícito, backup de MySQL previo, <code>git archive</code> + <code>md5sum</code>, rebuild y <code>docker service update --force</code>. 2 iteraciones (la primera reventó por ancho de columna, corregida y redesplegada antes de medir). Commits <code>9b1af07</code> y <code>034620a</code> en <code>main</code>.</li>
     <li>No se modificó Stripe (modo de cobro, llaves) ni reCAPTCHA (llaves) en producción — el runbook documentado para eso (<code>VULTR/README-VULTR.md</code>, punto 501) quedó bloqueado por el clasificador de seguridad de la propia herramienta (SSH + modificar candados de producción), y se decidió no forzarlo.</li>
     <li>No se completó ningún Checkout real de Stripe (se abortó en cuanto se detectó <code>cs_live_...</code> en la URL, antes de llenar cualquier dato de tarjeta).</li>
-    <li>No se tocó ningún tenant real de cliente — todo el tráfico de prueba fue contra los 14 tenants creados y después eliminados en esta misma corrida.</li>
+    <li>No se modificó <code>adminCredencialesLimiter</code> (hallazgo bloqueador de la corrida 2) — queda documentado para decisión explícita, no se tocó un rate limiter de seguridad sin esa aprobación.</li>
   </ul>
 
 </div>
 <footer>
-  Portal de Facturación ADDV (Clarvo) — prueba de carga ejecutada el 23 dic 2026 contra producción real (clarvo.mx, Vultr). Ver <code>PROJECT_STATE.md</code> para el punto correspondiente y <code>CLAUDE.md</code> para gotchas operativos derivados de esta corrida.
+  Portal de Facturación ADDV (Clarvo) — prueba de carga ejecutada el 23-24 dic 2026 contra producción real (clarvo.mx, Vultr), en 2 corridas. Ver <code>PROJECT_STATE.md</code> para el punto correspondiente y <code>CLAUDE.md</code> para gotchas operativos derivados de esta corrida.
 </footer>
 </body>
 </html>

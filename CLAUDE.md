@@ -223,6 +223,40 @@ usado en todo este repo hasta hoy) cuenta como prueba de
 
 ## Gotchas operativos recurrentes (leer antes de tocar Docker/nginx/CSP/tests)
 
+- **`backend/server.js` también tiene el `adminCredencialesLimiter`
+  montado GLOBAL sobre `/api/admin`, mismo bug-shape ya documentado para
+  `control/server.js`** (punto 546, 24 dic 2026, encontrado en prueba de
+  carga real, no en revisión de código): `app.use('/api/admin',
+  adminCredencialesLimiter)` (línea ~690) cuenta cualquier respuesta
+  no-2xx de CUALQUIER ruta de `/api/admin/*` (no solo login) contra un
+  presupuesto de 50 "intentos fallidos" por tenant+IP/15min
+  (`skipSuccessfulRequests: true`). Bajo concurrencia real alta en UN
+  tenant (60-300 ventas simultáneas, nada descabellado en hora pico), el
+  contador se incrementa al LLEGAR cada petición y solo se decrementa si
+  esa petición individual tiene éxito — con decenas llegando a la vez, el
+  techo de 50 se ve superado antes de que las primeras decrementen, y
+  empieza a rechazar ventas 100% legítimas con "Demasiados intentos
+  fallidos" (confirmado real: 0% error a 60 simultáneas, 32% a 100, 57% a
+  150, 72% a 300 — la latencia de las que sí pasan nunca sube de ~1.7s,
+  descartando que sea un problema de capacidad/CPU). Una vez disparado,
+  ESE tenant queda bloqueado 15 minutos completos. Mismo criterio de fix
+  que ya aplica para `control/server.js`: restringir el limiter solo a
+  las rutas reales de login/credenciales, nunca montarlo global sobre todo
+  `/api/admin` — **no corregido todavía en `backend/`**, pendiente de
+  aprobación explícita del usuario por ser un cambio de ámbito de un rate
+  limiter de seguridad.
+- **Cualquier `scryptSync()`/hash costoso que corra en CADA petición de
+  Basic Auth hace que medir capacidad con Basic Auth en loop sea medir
+  "logins por segundo", no "transacciones por segundo"** (punto 546): un
+  cliente real (`admin.js`) paga ese costo UNA vez al entrar y usa el
+  token de sesión (`X-Admin-Session-Token`, HMAC barato) después — un
+  script de prueba de carga que manda `Authorization: Basic` en cada
+  llamada da un número de capacidad artificialmente bajo (confirmado
+  real: p50 pasó de ~2.1s a ~77-390ms cambiando solo el mecanismo de
+  auth, mismo endpoint, carga similar). Cualquier prueba de capacidad
+  futura de este proyecto debe loguear UNA vez y reusar el token Bearer,
+  nunca Basic Auth por petición, o el resultado no refleja la capacidad
+  real del servidor.
 - **Patrón "INSERT con placeholder → UPDATE con el folio real": el
   placeholder NUNCA puede ser un literal fijo repetido** (punto 545, 23-24
   dic 2026, bug real encontrado en una prueba de carga contra producción,

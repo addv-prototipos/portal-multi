@@ -34489,3 +34489,51 @@ reCAPTCHA real de producción tampoco se tocó por el mismo motivo; se
 confirmó en su lugar (clic real vía extensión de navegador, no
 automatización CDP/Playwright) que SÍ deja pasar un clic humano genuino,
 cerrando la duda de si estaba mal configurado.
+
+## Punto 546 (24 dic 2026, CERRADO) — Corrida 2 de la prueba de carga: "¿cuántas transacciones simultáneas permite?"
+
+Seguimiento directo del punto 545 (pregunta del usuario tras ver el
+reporte: "ahora cuántas transacciones simultáneas permite, mismo tenant y
+multi tenant"). Se encontró y corrigió un error metodológico propio de la
+corrida 1 antes de responder: esa corrida autenticaba con Basic Auth en
+CADA petición, forzando `crypto.scryptSync()` (bloqueante, costoso) por
+request — nunca lo que hace un cliente real (`admin.js`: login una vez,
+token Bearer deslizante después, HMAC barato). Se desplegó primero a
+producción el fix de folios del punto 545 (backup de MySQL, `git archive`
++ `md5sum`, rebuild, `docker service update --force` — commits `9b1af07`
+y `034620a`; el primer intento reventó con "Data too long for column
+'numero_compra'" por el ancho de columna del placeholder, corregido a
+`crypto.randomBytes(5).toString('hex')` y redesplegado antes de medir).
+
+**Resultado real, con auth correcta y el fix ya desplegado**:
+- **Multi-tenant**: 1000 transacciones simultáneas reales repartidas entre
+  15 tenants → 99.3% de éxito (993/1000), p50 2.5s, p99 3.7s. A 150 y 500
+  simultáneas, 0% de error.
+- **Mismo tenant**: 50-60 simultáneas → 0% de error (p50 ~390ms). A 100 →
+  32% de error. A 150 → 57%. A 300 → 72%. La latencia de las que SÍ pasan
+  se mantiene sana en todo momento (nunca pasa de ~1.7s incluso a 300) —
+  la degradación NO es de capacidad/CPU.
+
+**Hallazgo bloqueador real, nuevo, encontrado en esta corrida**:
+`backend/server.js:690` — `app.use('/api/admin', adminCredencialesLimiter)`
+montado SIN restricción de ruta, aplica a los ~60 endpoints de
+`/api/admin/*`, no solo al login. Este limiter (50 "intentos fallidos" por
+tenant+IP/15min, `skipSuccessfulRequests: true`) existe para frenar fuerza
+bruta de contraseñas — bajo concurrencia real alta, su contador se
+incrementa al LLEGAR cada petición y solo se decrementa si esa petición
+individual termina en éxito; con decenas de peticiones legítimas
+simultáneas, el contador ve el techo de 50 superado antes de que las
+primeras alcancen a decrementarlo, y rechaza ventas 100% legítimas con
+"Demasiados intentos fallidos". Mismo bug-shape que ya documenta
+`CLAUDE.md` para `control/server.js` — nunca se había confirmado que
+`backend/server.js` tuviera el mismo problema hasta esta prueba. **No
+corregido en este punto** (es un cambio de ámbito de un rate limiter de
+seguridad, requiere su propia aprobación explícita) — queda documentado
+para decisión del usuario: restringir `adminCredencialesLimiter` solo a
+las rutas reales de login/credenciales, nunca montado global sobre todo
+`/api/admin`.
+
+Reporte completo actualizado con esta corrida (tabla de resultados,
+hallazgos, evidencia): `calidad/pruebasEstres.html`. 21 tenants de prueba
+(`estrestx1224-*`) creados y eliminados en el mismo ejercicio, confirmado
+limpio (`GET /api/control/tenants?q=estrestx1224` → 0 resultados).
