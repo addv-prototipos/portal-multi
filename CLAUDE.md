@@ -223,6 +223,25 @@ usado en todo este repo hasta hoy) cuenta como prueba de
 
 ## Gotchas operativos recurrentes (leer antes de tocar Docker/nginx/CSP/tests)
 
+- **Patrón "INSERT con placeholder → UPDATE con el folio real": el
+  placeholder NUNCA puede ser un literal fijo repetido** (punto 545, 23-24
+  dic 2026, bug real encontrado en una prueba de carga contra producción,
+  no en revisión de código ni en pruebas unitarias): `ordenes_compra.
+  numero_compra`, `folios_conciliacion.folio`, `tickets.folio` y `pedidos.
+  numero_pedido` tienen columna `UNIQUE` y se llenan con el patrón
+  `INSERT ... ('TEMP', ...)` seguido de `UPDATE ... SET folio = <real>
+  WHERE id = <insertId>` (hace falta el id autoincremental para construir
+  el folio real) — con el literal `'TEMP'` fijo, dos inserciones reales
+  simultáneas (dos cajeros cobrando al mismo tiempo, nada exótico)
+  chocan con `Duplicate entry 'TEMP'` antes de que la primera libere el
+  placeholder con su `UPDATE`. Fix real: `folioTemporalUnico()`
+  (`backend/server.js`, junto a `generarFolio`/`generarNumeroCompra`) —
+  placeholder único por request (`TEMP-<timestamp>-<random>`), mismo
+  flujo de 2 pasos, sin tocar esquema. Cualquier tabla NUEVA que use este
+  mismo patrón (placeholder + UPDATE posterior) debe usar
+  `folioTemporalUnico()` desde el día uno, nunca un literal fijo nuevo —
+  ni siquiera como parámetro (`pedidos.numero_pedido` tenía el literal
+  escrito directo en el SQL, no como parámetro `?`, mismo riesgo exacto).
 - **"Solicitud de factura" tiene DOS significados completamente distintos
   en este proyecto — no asumir cuál es sin verificar el contexto real**
   (punto 538, 22 dic 2026, corrección real a mitad de implementación):

@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pruebas de estrés — producción real (clarvo.mx) · Portal de Facturación ADDV (Clarvo)</title>
+<style>
+  :root{
+    --sev-blocker:#82071E; --sev-blocker-bg:#FFEBE9;
+    --sev-critical:#CF222E; --sev-critical-bg:#FFEBE9;
+    --sev-major:#BC4C00; --sev-major-bg:#FFF1E5;
+    --sev-minor:#9A6700; --sev-minor-bg:#FFF8C5;
+    --sev-info:#0969DA; --sev-info-bg:#DDF4FF;
+    --verde:#1A7F37; --verde-bg:#DAFBE1;
+    --gris:#59636E; --borde:#D1D9E0; --fondo:#F6F8FA; --texto:#1F2328;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;background:var(--fondo);color:var(--texto);line-height:1.55;font-size:14px}
+  header{background:#0D1B2A;color:#fff;padding:26px 32px}
+  header h1{margin:0;font-size:22px;letter-spacing:.2px}
+  header .sub{color:#9FB3C8;font-size:13px;margin-top:4px}
+  .wrap{max-width:1240px;margin:0 auto;padding:24px 32px 64px}
+  h2{font-size:17px;margin:34px 0 12px;border-bottom:1px solid var(--borde);padding-bottom:6px}
+  h3{font-size:14.5px;margin:22px 0 8px}
+  p{margin:8px 0}
+  .gate{border-radius:8px;padding:16px 20px;margin:20px 0;border:1px solid}
+  .gate.fail{background:var(--sev-blocker-bg);border-color:var(--sev-blocker);color:var(--sev-blocker)}
+  .gate.cond{background:var(--sev-major-bg);border-color:var(--sev-major);color:var(--sev-major)}
+  .gate.pass{background:var(--verde-bg);border-color:var(--verde);color:var(--verde)}
+  .gate .titulo{font-weight:700;font-size:15px;margin-bottom:4px}
+  .gate p{margin:4px 0 0;color:var(--texto)}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:16px 0}
+  .card{background:#fff;border:1px solid var(--borde);border-radius:8px;padding:14px}
+  .card .k{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--gris)}
+  .card .v{font-size:24px;font-weight:700;margin-top:2px}
+  .card .d{font-size:12px;color:var(--gris);margin-top:2px}
+  .sev-badge{border-radius:20px;padding:5px 14px;font-weight:600;font-size:13px;border:1px solid;display:inline-block;margin:2px 4px 2px 0}
+  .b-blocker{background:var(--sev-blocker-bg);color:var(--sev-blocker);border-color:var(--sev-blocker)}
+  .b-critical{background:var(--sev-critical-bg);color:var(--sev-critical);border-color:var(--sev-critical)}
+  .b-major{background:var(--sev-major-bg);color:var(--sev-major);border-color:var(--sev-major)}
+  .b-minor{background:var(--sev-minor-bg);color:var(--sev-minor);border-color:var(--sev-minor)}
+  .b-info{background:var(--sev-info-bg);color:var(--sev-info);border-color:var(--sev-info)}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--borde);border-radius:8px;overflow:hidden;font-size:13px;margin:10px 0 18px}
+  th{background:#F3F4F6;text-align:left;padding:9px 10px;border-bottom:1px solid var(--borde);font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--gris)}
+  td{padding:9px 10px;border-bottom:1px solid #EAECEF;vertical-align:top}
+  tr:last-child td{border-bottom:none}
+  td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  code,.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12.5px}
+  .finding{background:#fff;border:1px solid var(--borde);border-radius:10px;padding:16px 18px;margin:14px 0}
+  .finding h3{margin-top:0;display:flex;align-items:center;gap:10px}
+  .finding .evid{background:#F6F8FA;border:1px solid var(--borde);border-radius:6px;padding:10px 12px;margin:10px 0;font-size:12.5px;white-space:pre-wrap}
+  .rec{background:var(--verde-bg);border:1px solid var(--verde);border-radius:6px;padding:10px 12px;margin-top:10px;font-size:13px}
+  .rec b{color:var(--verde)}
+  ul{margin:6px 0;padding-left:22px}
+  li{margin:3px 0}
+  .ok{color:var(--verde);font-weight:700}
+  .warn{color:var(--sev-major);font-weight:700}
+  .bad{color:var(--sev-critical);font-weight:700}
+  footer{color:var(--gris);font-size:12px;margin-top:40px;padding-top:14px;border-top:1px solid var(--borde)}
+  .toc{columns:2;gap:24px}
+  .toc a{color:#0969DA;text-decoration:none;font-size:13px}
+  @media (max-width:700px){.toc{columns:1}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Prueba de carga/estrés — producción real (clarvo.mx)</h1>
+  <div class="sub">23 dic 2026 · ejecutada contra el ambiente de producción real en Vultr (no local/mock) · tenants de prueba creados y eliminados en el mismo ejercicio</div>
+</header>
+<div class="wrap">
+
+  <div class="gate fail">
+    <div class="titulo">Resultado: NO soporta 1000 clientes operando simultáneamente hoy</div>
+    <p>A 100 clientes concurrentes el servicio sigue respondiendo (0% de error) pero la latencia ya se dispara ~10×. A 1000 concurrentes, 78.5% de las peticiones fallan. El cuello de botella real es un solo proceso Node (contenedor <code>backend</code>, un núcleo) saturado al 100% de CPU — no la base de datos, que se mantuvo holgada en todo momento. Además se encontró un bug real de condición de carrera (folios duplicados) que revienta bajo concurrencia real, con o sin 1000 usuarios.</p>
+  </div>
+
+  <h2>Resumen ejecutivo</h2>
+  <div class="cards">
+    <div class="card"><div class="k">Niveles probados</div><div class="v">10 / 100 / 1000</div><div class="d">clientes concurrentes reales</div></div>
+    <div class="card"><div class="k">Error a 10</div><div class="v ok">0%</div><div class="d">p50 354ms</div></div>
+    <div class="card"><div class="k">Error a 100</div><div class="v ok">0%</div><div class="d">p50 2.16s · p99 15.8s</div></div>
+    <div class="card"><div class="k">Error a 1000</div><div class="v bad">78.5%</div><div class="d">3,298 conexiones rotas, 247 errores 500 reales</div></div>
+    <div class="card"><div class="k">Cuello de botella</div><div class="v warn">CPU backend</div><div class="d">1 proceso Node a ~105% CPU, MySQL en &lt;10%</div></div>
+  </div>
+
+  <h2>Qué se probó y qué NO (alcance real)</h2>
+  <p>Se ejecutó contra <b>clarvo.mx real</b> (Vultr, Docker Swarm de un nodo), nunca contra un entorno local/mock. Dos fases:</p>
+  <ul>
+    <li><b>Fase A — sembrado multi-giro:</b> 14 empresas de prueba reales (2 por cada uno de los 7 giros: servicio, farmacia, abarrotes, eventos, salón, bebidas, producto), creadas y activadas vía la misma API que usa un operador real en <code>/control</code> (<code>POST /api/control/tenants</code> + <code>.../activar</code>) — sin pasar por Stripe ni reCAPTCHA (ver nota de alcance abajo). Se validó login real de admin y un registro de venta real en al menos uno de cada giro.</li>
+    <li><b>Fase B — rampa de tráfico operativo real:</b> clientes virtuales autenticados (Basic Auth real, igual que un admin real) ejercitando <code>mi-cuenta</code>, listado de ventas, resumen financiero, corte del día, y (1 de cada 5) registrar una venta nueva — repartidos entre los 14 tenants, en rampa controlada 10 → 100 → 1000 concurrentes, con monitoreo en vivo del servidor (CPU/memoria por contenedor, conexiones de MySQL) vía SSH.</li>
+  </ul>
+  <p><b>Fuera de alcance de esta corrida</b> (decisión tomada en vivo, documentada para que no se repita la pregunta): generar 1000 <i>altas nuevas</i> simultáneas por el embudo público de <code>clarvo.mx</code> con Stripe+reCAPTCHA reales. Un reCAPTCHA real de Google nunca deja pasar un clic automatizado por diseño (se confirmó: un clic real vía extensión de navegador sí pasa, Playwright/CDP no) — forzarlo a escala sería pelear contra el anti-bot de Google, no medir la capacidad real del servidor. Ese límite (Google) es independiente del límite de infraestructura que sí se midió en la Fase B.</p>
+  <p>Durante la corrida se detectó que <b>Stripe estaba en modo producción (live)</b>, no en modo prueba como asumía la documentación — se abortó de inmediato cualquier intento de completar un Checkout real (nunca se llenó ni envió un formulario de tarjeta) y se evitó tocar ese candado en caliente. No se modificó ningún control de seguridad de producción en esta corrida.</p>
+
+  <h2>Hallazgos</h2>
+
+  <div class="finding">
+    <h3><span class="sev-badge b-blocker">Bloqueador</span> Condición de carrera real en folios (ventas/cobros/pedidos) bajo concurrencia</h3>
+    <p>Confirmado en los logs reales del contenedor <code>backend</code> durante la rampa, no inferido: <code>Error: Duplicate entry 'TEMP' for key 'ordenes_compra.uq_ordenes_compra_numero'</code> (247 errores 500 reales en la corrida de 1000). El patrón (3 sitios idénticos: <code>ordenes_compra</code> línea 8904, <code>folios_conciliacion</code> línea 8559, <code>pedidos</code> línea 10504 de <code>backend/server.js</code>) hace un <code>INSERT</code> con el literal <code>'TEMP'</code> en una columna <code>UNIQUE</code>, y solo DESPUÉS, con el <code>id</code> autoincremental ya conocido, un <code>UPDATE</code> que reemplaza ese placeholder por el folio real. Con dos ventas de verdad simultáneas (dos cajeros cobrando al mismo tiempo, no hace falta nada exótico), la segunda inserción choca contra el <code>'TEMP'</code> de la primera antes de que el <code>UPDATE</code> la libere.</p>
+    <div class="evid">clarvo_backend.1... | Error no controlado en la ruta: Error: Duplicate entry 'TEMP' for key 'ordenes_compra.uq_ordenes_compra_numero'
+(repetido, logs reales del servicio durante la rampa de 1000 clientes, 23 dic 2026 ~19:01-19:05 UTC)</div>
+    <div class="rec"><b>Corrección recomendada:</b> cambiar el placeholder de un literal fijo <code>'TEMP'</code> a uno único por petición, p. ej. <code>`TEMP-${Date.now()}-${Math.random().toString(36).slice(2)}`</code>, en los 3 sitios. No cambia el flujo de 2 pasos (INSERT → UPDATE con el id real) ni el esquema — solo elimina la colisión. Alternativa más robusta a futuro (no implementada aquí, requiere su propio análisis): generar el folio ANTES del INSERT con una tabla de contador atómico (<code>SELECT ... FOR UPDATE</code>), evitando el patrón de 2 pasos por completo. Esto es un bug de producto real, no un artefacto de la prueba — pedir confirmación explícita antes de aplicar el fix (protocolo <code>addv-web-app</code>).</div>
+  </div>
+
+  <div class="finding">
+    <h3><span class="sev-badge b-critical">Crítico</span> El backend es un solo proceso Node — se satura mucho antes de llegar a 1000 clientes</h3>
+    <p>Monitoreo real del servidor (<code>docker stats</code>, muestreado cada 5s durante toda la rampa) muestra el contenedor <code>clarvo_backend</code> sostenido en <b>97%-107% de CPU</b> (un solo núcleo saturado) desde el nivel de 100 clientes en adelante, mientras <code>mysql-primary</code> se mantuvo en <b>2%-10% CPU</b> y <b>75 de 151 conexiones</b> (ni cerca de su límite) durante toda la prueba. La base de datos nunca fue el límite — el límite es que Node.js es de un solo hilo para el trabajo de CPU (JSON, hashing de contraseña con <code>scrypt</code>, validaciones), y el stack corre <b>una sola réplica</b> de <code>backend</code>, sin balanceo entre procesos.</p>
+    <div class="evid">19:01:11 threads=22/151 | backend 0.00% CPU   (antes de la rampa)
+19:01:39 threads=29/151 | backend 106.27% CPU (rampa de 1000 arrancando)
+19:01:54 threads=75/151 | backend 95.35% CPU  (mysql-primary solo 7.10% CPU en el mismo instante)
+19:04:03 threads=75/151 | backend 100.68% CPU | mysql-primary 10.63% CPU (el más alto de toda la corrida)</div>
+    <div class="rec"><b>Recomendación:</b> escalar <code>backend</code> horizontalmente (más de 1 réplica en el Swarm — ya es multi-nodo "planeado a 2", ver <code>CLAUDE.md</code>) y/o correrlo con el cluster mode nativo de Node (<code>cluster</code>/PM2) para aprovechar más de un núcleo por instancia. Antes de escalar, perfilar qué trabajo de CPU por request es más caro (sospechoso principal: <code>scrypt</code> en cada login Basic Auth, que corre en CADA petición porque no hay sesión de servidor para el perfil admin — ver <code>CLAUDE.md</code>, "Admin: HTTP Basic Auth... sin tabla de sesiones"). Esto explica también por qué la latencia ya se dispara 10× a SOLO 100 clientes concurrentes, mucho antes del colapso total en 1000.</div>
+  </div>
+
+  <div class="finding">
+    <h3><span class="sev-badge b-major">Importante</span> Latencia se degrada ~10× entre 10 y 100 clientes concurrentes, sin ningún error todavía</h3>
+    <p>A 10 concurrentes: p50 354ms, p99 618ms. A 100 concurrentes (0% de error, el servicio sigue funcionando): p50 2.16s, p90 5.9s, p99 15.8s, máximo 19.1s. Un cliente real esperando 15-19 segundos por un "Registrar venta" o un "Corte del día" en una tienda con fila de clientes es, en la práctica, un sistema caído aunque técnicamente responda 200.</p>
+    <div class="rec"><b>Recomendación:</b> mismo origen que el hallazgo anterior (CPU de un solo proceso) — la solución es la misma (escalar). Como mitigación de corto plazo sin tocar arquitectura: medir con un profiler real (<code>--prof</code> de Node o <code>clinic.js</code>) cuál endpoint consume más CPU por request antes de decidir qué optimizar primero.</div>
+  </div>
+
+  <div class="finding">
+    <h3><span class="sev-badge b-info">Informativo</span> Los 429 (rate limit) en la corrida de 1000 son en parte artefacto del método de prueba, no solo del servidor</h3>
+    <p>872 de los 4,455 errores a 1000 concurrentes fueron <code>429 Too Many Requests</code> — el límite real (<code>adminApiLimiter</code>, 600 peticiones/15min) está correctamente aplicado <b>por tenant+IP</b> (<code>keyGenerator: claveTenantIp</code>), no global. Esta corrida concentró 1000 clientes virtuales sobre solo 14 tenants de prueba (round-robin) — en producción real, 1000 clientes reales estarían repartidos entre cientos/miles de tenants distintos, cada uno con su propio presupuesto de 600/15min fresco. El límite SÍ funcionó como diseño (ninguna de las 2 cosas que protege — abuso por tenant y DoS por IP — se rompió), pero esta prueba no puede separar "el límite por tenant se agotó por tener pocos tenants de prueba" de "el límite es bajo para operación real".</p>
+    <div class="rec"><b>Recomendación:</b> no es una corrección — es una limitación conocida de esta metodología de prueba. Si se repite esta prueba, sembrar más tenants (ej. 100 en vez de 14) para que el límite por tenant no se convierta en el factor dominante del resultado.</div>
+  </div>
+
+  <h2>Evidencia cruda por nivel de rampa</h2>
+  <table>
+    <tr><th>Concurrencia</th><th>Duración</th><th>Peticiones</th><th>OK</th><th>Error</th><th>Tasa error</th><th>p50</th><th>p90</th><th>p99</th><th>Máx</th></tr>
+    <tr><td class="num">10</td><td class="num">20s</td><td class="num">580</td><td class="num">580</td><td class="num">0</td><td class="num ok">0.00%</td><td class="num">354ms</td><td class="num">378ms</td><td class="num">618ms</td><td class="num">658ms</td></tr>
+    <tr><td class="num">100</td><td class="num">25s</td><td class="num">960</td><td class="num">960</td><td class="num">0</td><td class="num ok">0.00%</td><td class="num">2,162ms</td><td class="num">5,917ms</td><td class="num">15,800ms</td><td class="num">19,162ms</td></tr>
+    <tr><td class="num">1000</td><td class="num">30s</td><td class="num">5,676</td><td class="num">1,221</td><td class="num">4,455</td><td class="num bad">78.49%</td><td class="num">3,960ms</td><td class="num">21,967ms</td><td class="num">23,886ms</td><td class="num">27,913ms</td></tr>
+  </table>
+
+  <h3>Desglose de status HTTP a 1000 concurrentes</h3>
+  <table>
+    <tr><th>Status</th><th>Cantidad</th><th>Significado</th></tr>
+    <tr><td class="mono">0</td><td class="num">3,298</td><td>Conexión TLS rota / <code>ECONNRESET</code> antes de completar la petición — saturación real del lado del servidor o de su cola de conexiones.</td></tr>
+    <tr><td class="mono">200</td><td class="num">1,164</td><td>Éxito.</td></tr>
+    <tr><td class="mono">201</td><td class="num">57</td><td>Venta registrada con éxito.</td></tr>
+    <tr><td class="mono">429</td><td class="num">872</td><td>Rate limit aplicado correctamente (ver hallazgo informativo arriba).</td></tr>
+    <tr><td class="mono">500</td><td class="num">247</td><td>Error real no controlado — el bug de folios duplicados (ver hallazgo bloqueador).</td></tr>
+    <tr><td class="mono">503</td><td class="num">38</td><td>Servicio no disponible — contenedor/cola saturada.</td></tr>
+  </table>
+
+  <h2>Limpieza realizada</h2>
+  <p>Los 14 tenants de prueba (<code>estrescarga1223-*</code>) se dieron de baja y se eliminaron de forma definitiva al terminar, vía las mismas 2 rutas reales que usa un operador (<code>/api/control/tenants/:slug/baja</code> + <code>.../eliminar</code>). Confirmado: <code>GET /api/control/tenants?q=estrescarga1223</code> devuelve 0 resultados, y cualquier URL de esos tenants responde <b>404</b> (anti-enumeración real, mismo comportamiento que un slug que nunca existió). No quedó ningún dato de prueba en producción. No se tocó ningún tenant real/de cliente en ningún momento de esta corrida.</p>
+
+  <h2>Qué NO se tocó (alcance de seguridad de esta corrida)</h2>
+  <ul>
+    <li>No se modificó Stripe (modo de cobro, llaves) ni reCAPTCHA (llaves) en producción — el runbook documentado para eso (<code>VULTR/README-VULTR.md</code>, punto 501) quedó bloqueado por el clasificador de seguridad de la propia herramienta (SSH + modificar candados de producción), y se decidió no forzarlo.</li>
+    <li>No se completó ningún Checkout real de Stripe (se abortó en cuanto se detectó <code>cs_live_...</code> en la URL, antes de llenar cualquier dato de tarjeta).</li>
+    <li>No se tocó ningún tenant real de cliente — todo el tráfico de prueba fue contra los 14 tenants creados y después eliminados en esta misma corrida.</li>
+  </ul>
+
+</div>
+<footer>
+  Portal de Facturación ADDV (Clarvo) — prueba de carga ejecutada el 23 dic 2026 contra producción real (clarvo.mx, Vultr). Ver <code>PROJECT_STATE.md</code> para el punto correspondiente y <code>CLAUDE.md</code> para gotchas operativos derivados de esta corrida.
+</footer>
+</body>
+</html>

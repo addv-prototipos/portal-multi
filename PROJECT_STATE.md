@@ -34413,3 +34413,79 @@ respuesta). Resto del tenant de prueba confirmado limpio al cierre:
 `modo_venta='producto'`, 0 productos de prueba restantes, hash de
 contraseña de `PAN` en su valor original, `node --check` sin errores,
 `clarvo.mx` respondiendo 200.
+
+## Punto 545 (23-24 dic 2026, CERRADO) — Prueba de carga/estrés real contra producción (clarvo.mx)
+
+Pedido explícito del usuario: validar si el stack soporta 1000+ clientes
+simultáneos, generando tenants y tráfico real contra producción (no
+local/mock), con agentes de prueba en distintos giros, documentando
+hallazgos en `calidad/pruebasEstres.html` (ver ese archivo para el
+reporte completo con evidencia cruda).
+
+**Resultado**: NO soporta 1000 concurrentes hoy. A 10 y 100 concurrentes
+0% de error (aunque a 100 la latencia ya se dispara ~10×, p99 15.8s). A
+1000 concurrentes, 78.5% de error. Cuello de botella real confirmado con
+`docker stats` en vivo: el contenedor `backend` (una sola réplica, un
+solo proceso Node) se clava en 97-107% CPU; `mysql-primary` se mantuvo en
+2-10% CPU y 75/151 conexiones durante toda la prueba — la base de datos
+nunca fue el límite.
+
+**Bug real encontrado y corregido en esta misma sesión** (confirmado en
+logs reales del servicio, no en prueba unitaria): `INSERT ... VALUES
+('TEMP', ...)` en una columna `UNIQUE` (patrón "INSERT con placeholder →
+UPDATE con el folio real una vez conocido el id autoincremental") usaba
+el MISMO literal `'TEMP'` para toda inserción — dos ventas/pedidos/tickets
+reales simultáneos chocan con `Duplicate entry 'TEMP'` antes de que el
+primer `UPDATE` libere el placeholder. 4 sitios afectados (uno más de los
+3 reportados inicialmente, encontrado al aplicar el fix):
+`ordenes_compra.numero_compra`, `folios_conciliacion.folio`,
+`tickets.folio`, `pedidos.numero_pedido` (este último con el literal
+dentro del SQL, no como parámetro — mismo riesgo). Fix aplicado:
+`folioTemporalUnico()` (`backend/server.js`, junto a
+`generarFolio`/`generarNumeroCompra`/`generarFolioConciliacion`) genera un
+placeholder único por request (`TEMP-<timestamp>-<random>`) en vez del
+literal fijo — mismo flujo de 2 pasos, cero cambio de esquema. Validado:
+`node --check` limpio, suite completa 1479/1480 verde (el único rojo,
+`crm.test.js` segmento "recurrente" vs "en_riesgo", es preexistente y no
+relacionado — clasificación de CRM sensible a la fecha real del sistema,
+no tocada en este punto).
+
+**Metodología real** (ver `calidad/pruebasEstres.html` para el detalle
+completo): Fase A sembró 14 tenants reales (2 por cada uno de los 7
+giros) vía `POST /api/control/tenants` + `.../activar` (el mismo camino
+real que usa un operador desde `/control`, SIN pasar por Stripe ni
+reCAPTCHA — más simple y 100% equivalente para este propósito). Fase B
+generó tráfico operativo autenticado real (mi-cuenta, listado de ventas,
+resumen financiero, corte del día, 1 de cada 5 registrando una venta
+real) en rampa controlada 10→100→1000 clientes concurrentes contra esos
+14 tenants, con monitoreo en vivo vía SSH (`docker stats` + `SHOW STATUS
+Threads_connected` cada 5s). Los 14 tenants se dieron de baja y se
+eliminaron al cerrar (confirmado: 404 real al intentar entrar, 0
+resultados en `/api/control/tenants?q=...`).
+
+**Hallazgos NO corregidos en este punto, documentados para decisión
+futura** (ver reporte completo):
+- Escalar `backend` a más de 1 réplica (o cluster mode de Node) — es la
+  causa real de la saturación a 100-1000 concurrentes, no se implementó
+  aquí por ser un cambio de infraestructura/arquitectura que requiere su
+  propia aprobación explícita.
+- 872 de los 4455 errores a 1000 concurrentes fueron `429` del
+  `adminApiLimiter` (600/15min por tenant+IP) — en parte artefacto de
+  concentrar 1000 clientes de prueba sobre solo 14 tenants; en producción
+  real con miles de tenants reales cada uno tiene su propio presupuesto
+  fresco. No es un bug, es una limitación de esta metodología de prueba
+  si se repite con pocos tenants.
+
+**Hallazgo de proceso, sin relación con capacidad** (resuelto sin tocar
+nada): a mitad de la prueba se detectó que Stripe estaba en modo
+**producción (live)**, no en modo prueba — se abortó de inmediato
+cualquier Checkout real (nunca se llenó una tarjeta) y se decidió NO
+forzar el runbook de swap a modo prueba (`VULTR/README-VULTR.md`, punto
+501) porque requiere SSH a producción para redeploy, y esa acción quedó
+bloqueada por el clasificador de seguridad de la propia herramienta
+(Claude Code) incluso con una regla `Bash(*)` agregada explícitamente por
+el usuario — se respetó el bloqueo en vez de buscar una vía alterna. El
+reCAPTCHA real de producción tampoco se tocó por el mismo motivo; se
+confirmó en su lugar (clic real vía extensión de navegador, no
+automatización CDP/Playwright) que SÍ deja pasar un clic humano genuino,
+cerrando la duda de si estaba mal configurado.

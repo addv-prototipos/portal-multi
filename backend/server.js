@@ -2613,6 +2613,20 @@ function generarFolio(id) {
   return `TK-${String(id).padStart(6, '0')}`;
 }
 
+// Placeholder de INSERT para columnas UNIQUE de folio (tickets.folio,
+// ordenes_compra.numero_compra, folios_conciliacion.folio, pedidos.folio):
+// el patrón real es INSERT con un placeholder -> UPDATE al folio real una
+// vez conocido el id autoincremental. Un literal fijo ('TEMP') revienta
+// con 'Duplicate entry' en cuanto 2 inserciones caen en la misma ventana
+// de milisegundos entre el INSERT y el UPDATE (confirmado real, prueba de
+// carga del 23 dic 2026 contra producción, 247 errores 500 reproducidos a
+// 1000 clientes concurrentes) — nunca hace falta volumen artificial para
+// que ocurra, basta con 2 cajeros cobrando al mismo tiempo. Cada llamada
+// debe ser única, nunca el mismo valor para dos inserciones distintas.
+function folioTemporalUnico() {
+  return `TEMP-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 // Identificador único de cada orden de compra ("No. Compra"), mismo
 // patrón que el folio de tickets pero con su propio prefijo.
 function generarNumeroCompra(id) {
@@ -2989,7 +3003,7 @@ app.post('/api/tickets', requireUserAuth, requiereFacturacionActiva, submitLimit
            estatus, creado_en, actualizado_en)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendiente', ?, ?)`,
         [
-          'TEMP', // se reemplaza abajo una vez que conocemos el id autoincremental
+          folioTemporalUnico(), // se reemplaza abajo una vez que conocemos el id autoincremental
           req.userRfc,
           usoCfdi || null,
           tipoPago || null,
@@ -8556,7 +8570,7 @@ app.post(
     const creadoPor = resolverCreadoPorVenta(req);
     const [resultado] = await pool.query(
       'INSERT INTO folios_conciliacion (folio, orden_compra_id, creado_por, creado_en) VALUES (?, ?, ?, ?)',
-      ['TEMP', null, creadoPor, ahora]
+      [folioTemporalUnico(), null, creadoPor, ahora]
     );
     const folio = generarFolioConciliacion(config.folio_conciliacion_prefijo, resultado.insertId);
     await pool.query('UPDATE folios_conciliacion SET folio = ? WHERE id = ?', [folio, resultado.insertId]);
@@ -8901,7 +8915,7 @@ app.post(
       `INSERT INTO ordenes_compra
         (numero_compra, fecha_compra, concepto, cantidad, iva_porcentaje, total, descuento_porcentaje, descuento_monto, email, estado_pago, fecha_vencimiento, monto_cobrado, fecha_cobro, notas_cobro, producto_id, producto_cantidad, metodo_pago, folio_conciliacion, nombre_cliente_manual, creado_por, creado_en, actualizado_en, colaborador_id, cedula_profesional_texto)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ['TEMP', ahora, concepto, cantidadNeta, ivaPorcentaje, total, descuentoPorcentaje, descuentoMonto, email, estadoPago, fechaVencimiento, montoCobradoInicial, fechaCobroInicial, notasCobro, productoId, productoCantidad, metodoPago, folioConciliacionFila ? folioConciliacionFila.folio : null, nombreClienteManual, creadoPor, ahora, ahora, colaboradorId, cedulaProfesionalTexto]
+      [folioTemporalUnico(), ahora, concepto, cantidadNeta, ivaPorcentaje, total, descuentoPorcentaje, descuentoMonto, email, estadoPago, fechaVencimiento, montoCobradoInicial, fechaCobroInicial, notasCobro, productoId, productoCantidad, metodoPago, folioConciliacionFila ? folioConciliacionFila.folio : null, nombreClienteManual, creadoPor, ahora, ahora, colaboradorId, cedulaProfesionalTexto]
     );
 
     const numeroCompra = generarNumeroCompra(resultado.insertId);
@@ -10501,8 +10515,8 @@ app.post(
     const [resultado] = await pool.query(
       `INSERT INTO pedidos
         (numero_pedido, tipo, concepto, cantidad, descuento_porcentaje, email, nombre_cliente_manual, producto_id, producto_cantidad, estado, estado_actualizado_en, creado_por, creado_en, actualizado_en)
-       VALUES ('TEMP', ?, ?, ?, ?, ?, ?, ?, ?, 'pedido', ?, ?, ?, ?)`,
-      [datos.tipo, datos.concepto, datos.cantidad, datos.descuentoPorcentaje, datos.email, datos.nombreClienteManual, datos.productoId, datos.productoCantidad, ahora, creadoPor, ahora, ahora]
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pedido', ?, ?, ?, ?)`,
+      [folioTemporalUnico(), datos.tipo, datos.concepto, datos.cantidad, datos.descuentoPorcentaje, datos.email, datos.nombreClienteManual, datos.productoId, datos.productoCantidad, ahora, creadoPor, ahora, ahora]
     );
     const numeroPedido = generarNumeroPedido(resultado.insertId);
     await pool.query('UPDATE pedidos SET numero_pedido = ? WHERE id = ?', [numeroPedido, resultado.insertId]);
