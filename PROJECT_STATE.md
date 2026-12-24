@@ -34396,3 +34396,20 @@ criterio que los puntos 541/542): backup fresco de ambas bases
 el rebuild, `docker service update --force clarvo_frontend` convergió
 1/1, `clarvo.mx` respondiendo 200 en `/login` y `/` al terminar, sin
 servicios huérfanos.
+
+**Addendum (24 dic 2026, cierre)**: durante la prueba funcional del punto
+544 (login real como `PAN` para validar el asistente), el diálogo
+"¿Vas a facturar a tus clientes?" apareció sin que esta sesión lo
+disparara a propósito — clic accidental en "Por ahora no" dejó
+`control_tenants.tenants.facturacion_pausada = 1` para el tenant de
+prueba `panes` (apaga Gestión de facturas de verdad vía
+`PUT /api/admin/config/facturacion`, mismo switch real de
+Configuraciones). **Solo en Docker local** — producción nunca se tocó,
+ningún deploy de esta sesión escribió en ninguna BD de Vultr. Revertido:
+`UPDATE tenants SET facturacion_pausada = 0 WHERE slug='panes'` +
+invalidación de caché (`POST /internal/cache-tenant/invalidar`) +
+verificado con login real (`funciones.facturacionHabilitada: true` en la
+respuesta). Resto del tenant de prueba confirmado limpio al cierre:
+`modo_venta='producto'`, 0 productos de prueba restantes, hash de
+contraseña de `PAN` en su valor original, `node --check` sin errores,
+`clarvo.mx` respondiendo 200.
