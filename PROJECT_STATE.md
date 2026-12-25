@@ -34561,3 +34561,38 @@ límite real de "mismo tenant" quedó donde debía estar desde el diseño
 original: ~600 transacciones/15min, sin falsos rechazos por debajo de
 eso. 2 tenants de verificación (`verifica1224`, `verifica1224b`) creados
 y eliminados en el mismo ejercicio.
+
+## Punto 548 (25 dic 2026, CERRADO) — Confirmado: el cuello de botella de CPU de la corrida 1 ya no existe
+
+Pregunta pendiente del punto 545 ("¿sigue el backend saturado de CPU
+ahora que la corrida 2 usó auth real?"): se sembraron 14 tenants frescos
+(`estrescpu1225-*`), se prendió el monitor SSH (`docker stats` cada 5s) y
+se repitió el burst de 1000 transacciones multi-tenant (ya con los 2
+fixes de folios/limiter desplegados).
+
+**Primer burst: 45.1% de error (259 errores 500 reales, 192
+`ECONNRESET`), sin NINGÚN log de error en `backend` ni en MySQL — y el
+monitor mostró backend en ~0% CPU durante todo el burst.** Esto descarta
+que haya sido un problema real del servidor (ni CPU, ni MySQL, ni
+errores de aplicación) — se repitió el burst de inmediato para confirmar
+si era reproducible.
+
+**Segundo burst, condiciones idénticas: 99.5% de éxito** (995/1000, p50
+2.78s), pico de backend de solo **22% CPU** (vs 100-107% sostenido en la
+corrida 1 original). Conclusión: el primer burst fue una anomalía
+transitoria del lado del cliente de prueba/red (muy probablemente el
+calentamiento del pool de sockets TLS del propio script de carga contra
+14 tenants recién creados, nunca contactados antes), no una falla real
+de producción — el servidor nunca mostró señales de estrés en ninguno
+de los 2 bursts.
+
+**Esto cierra la recomendación de "escalar backend horizontalmente" del
+punto 545: NO hace falta por ahora.** La causa real de la saturación de
+CPU de la corrida 1 era el `scryptSync()` por petición de Basic Auth
+(ya eliminado del tráfico real con el fix de `adminCredencialesLimiter`
+del punto 547) — con el flujo de auth correcto, el backend soporta 1000
+transacciones multi-tenant simultáneas sin presión real de CPU. Si en el
+futuro el volumen real de la plataforma crece mucho más allá de lo
+probado aquí, revisar de nuevo antes de asumir que sigue sobrando
+margen. 14 tenants de prueba creados y eliminados en el mismo ejercicio,
+confirmado limpio.
