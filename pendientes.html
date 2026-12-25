@@ -1377,6 +1377,39 @@
     </div>
   </section>
 
+  <section>
+    <h2>Prueba de carga y capacidad real en producción (545-547) <span class="count">0 pendientes</span></h2>
+    <p class="section-note">23-24 dic 2026, decisión explícita del usuario (pidió correr la prueba contra <code>clarvo.mx</code> real, no local) — ver <code>calidad/pruebasEstres.html</code> para el reporte completo con evidencia cruda, y <code>PROJECT_STATE.md</code> puntos 545-547.</p>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Hecho</th><th>Punto</th><th>Pendiente</th><th>Detalle</th><th>Estado</th></tr></thead>
+        <tbody>
+          <tr data-app="admin" data-id="estres-carga-545">
+            <td class="col-check"><input type="checkbox" class="pend-check" data-id="estres-carga-545" aria-label="Marcar completado"></td>
+            <td class="col-punto">545</td>
+            <td class="col-item">Prueba de carga real contra producción — ¿soporta 1000 clientes simultáneos?</td>
+            <td class="col-detalle"><strong>CERRADO, 23 dic 2026.</strong> 14 tenants reales de prueba (2 por cada uno de los 7 giros), creados y eliminados en la misma corrida vía <code>/api/control/tenants</code> (sin tocar Stripe/reCAPTCHA). Rampa real 10&rarr;100&rarr;1000 clientes concurrentes: 0% error a 10 y 100 (aunque a 100 la latencia ya se dispara ~10&times;), 78.5% de error a 1000. Monitoreo en vivo (<code>docker stats</code> + <code>SHOW STATUS Threads_connected</code>) confirmó el cuello de botella real: el contenedor <code>backend</code> (una sola r&eacute;plica, un solo proceso Node) se clava en ~100-107% CPU; MySQL se mantuvo holgado todo el tiempo (&lt;10% CPU). Bug real encontrado en los logs: <code>Duplicate entry 'TEMP'</code> en folios bajo escrituras concurrentes.</td>
+            <td class="col-estado"><span class="pill pill-green">Completado &mdash; reporte en calidad/pruebasEstres.html</span></td>
+          </tr>
+          <tr data-app="admin" data-id="estres-folios-546">
+            <td class="col-check"><input type="checkbox" class="pend-check" data-id="estres-folios-546" aria-label="Marcar completado"></td>
+            <td class="col-punto">546</td>
+            <td class="col-item">Fix del bug de folios duplicados + corrida 2 con metodología de auth corregida</td>
+            <td class="col-detalle"><strong>CERRADO y DESPLEGADO a producci&oacute;n, 24 dic 2026.</strong> <code>folioTemporalUnico()</code> reemplaz&oacute; el literal fijo <code>'TEMP'</code> en los 4 sitios afectados (<code>ordenes_compra</code>, <code>folios_conciliacion</code>, <code>tickets</code>, <code>pedidos</code>) &mdash; 2 despliegues (el primero revent&oacute; por ancho de columna, corregido a 10 hex chars). Corrida 2 repiti&oacute; la prueba con el flujo de auth REAL (Bearer tras login, nunca Basic Auth por request &mdash; la corrida 1 forzaba <code>scryptSync</code> en cada llamada, midiendo "logins por segundo" en vez de "transacciones por segundo"). Resultado real: <strong>1000 transacciones simult&aacute;neas multi-tenant, 99.3% de &eacute;xito</strong> (p50 2.5s). 21 tenants de prueba creados y eliminados en el mismo ejercicio.</td>
+            <td class="col-estado"><span class="pill pill-green">Completado &mdash; desplegado a producci&oacute;n (24 dic 2026)</span></td>
+          </tr>
+          <tr data-app="admin" data-id="estres-limiter-547">
+            <td class="col-check"><input type="checkbox" class="pend-check" data-id="estres-limiter-547" aria-label="Marcar completado"></td>
+            <td class="col-punto">547</td>
+            <td class="col-item">Fix del límite real de "mismo tenant" (adminCredencialesLimiter global por error)</td>
+            <td class="col-detalle"><strong>CERRADO y DESPLEGADO a producci&oacute;n, 24 dic 2026.</strong> <code>backend/server.js:690</code> montaba <code>adminCredencialesLimiter</code> (pensado solo para fuerza bruta de login) sin restringir ruta, sobre TODO <code>/api/admin/*</code> &mdash; mismo bug-shape ya documentado para <code>control/server.js</code>. Bajo concurrencia real alta en un tenant, su contador (<code>skipSuccessfulRequests</code>) rechazaba ventas 100% leg&iacute;timas (0% error a 60 simult&aacute;neas, 57% a 150, 72% a 300 &mdash; la latencia de las que s&iacute; pasaban nunca subi&oacute; de ~1.7s, confirmando que NO era un problema de capacidad). Fix: <code>saltarCredencialesLimiterSiBearer()</code> salta el limiter solo para peticiones con token Bearer v&aacute;lido (ya demostr&oacute; credencial una vez al emitirse); Basic Auth sigue exactamente igual de protegido. <strong>Verificado real post-deploy</strong>: mismo tenant, 550 simult&aacute;neas &rarr; 0% error; 1000 &rarr; el &uacute;nico "error" que queda es el tope INTENCIONAL de <code>adminApiLimiter</code> (600/15min por tenant, dise&ntilde;o correcto para una sola tienda), no un bug.</td>
+            <td class="col-estado"><span class="pill pill-green">Completado &mdash; verificado en producci&oacute;n (24 dic 2026)</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
   </div><!-- /tab-listado -->
 
   <div id="tab-mapa" class="tab-panel" role="tabpanel" aria-labelledby="tab-mapa-btn">

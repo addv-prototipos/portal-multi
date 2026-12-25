@@ -1933,3 +1933,45 @@ dic) — resuelto con `gh auth switch --user addv-prototipos`, sin tocar
 ninguna credencial a mano. Sincronizado después: `README.md` (nuevo
 ítem en "Confiabilidad" sobre monitoreo externo), `US.md` (sección 32,
 US-136), `pendientes.html` (fila nueva).
+
+C167 24-dic 🎯 Prueba de carga real contra producción (clarvo.mx) a pedido
+explícito del usuario — rampa 10→100→1000 clientes concurrentes, 14
+tenants reales de prueba (2 por giro) creados/eliminados vía
+`/api/control/tenants` sin tocar Stripe/reCAPTCHA. Hallazgo real en
+logs: `Duplicate entry 'TEMP'` — 4 sitios (ordenes_compra, folios_
+conciliacion, tickets, pedidos) usaban el mismo literal fijo como
+placeholder de folio bajo el patrón INSERT→UPDATE. Corregido con
+`folioTemporalUnico()` (2 despliegues — el primero reventó por ancho
+de columna, VARCHAR(10) el más angosto). Corrida 2 corrigió un error
+metodológico propio (la corrida 1 autenticaba con Basic Auth en cada
+request, forzando `scryptSync` por llamada — nunca lo que hace un
+cliente real) y encontró un segundo bug real: `adminCredencialesLimiter`
+montado global sobre `/api/admin` sin distinguir mecanismo de auth,
+rechazando ventas legítimas bajo concurrencia real en un solo tenant
+(mismo bug-shape ya documentado para `control/server.js`). Fix:
+`saltarCredencialesLimiterSiBearer()`. Resultado final verificado en
+producción real: multi-tenant 1000 simultáneas, 99.3% éxito; mismo
+tenant hasta 550-600 (el tope de diseño, ya no un bug). Clasificador de
+seguridad de Claude Code bloqueó el intento de SSH+swap de Stripe/
+reCAPTCHA a modo prueba (aun con `Bash(*)` agregado explícitamente por
+el usuario) — se respetó el bloqueo, nunca se tocó ningún candado de
+seguridad de producción. Reporte completo: `calidad/pruebasEstres.html`.
+Documentado como puntos 545-547 en `PROJECT_STATE.md`, gotchas nuevos
+en `CLAUDE.md`, 3 filas nuevas en `pendientes.html`.
+
+En paralelo, sesión en `D:\srv\clarvo-Site` (repo hermano, mismo VPS):
+(1) cotizador "Arma tu plan a la medida" ganó 3 checkboxes que faltaban
+(Promociones/Resumen financiero/BI y tendencias) + fix del CTA "¿Tu
+negocio no entra en ninguno?" (abría el selector de plan pagado en vez
+del cotizador) — desplegado a producción, commit `451970c`. (2) 5
+propuestas de IA/visuales (Artifact) para mostrar el lector de código
+de barras + impresión de tickets térmicos como parte del punto de
+venta — el usuario eligió la propuesta 2 ("También es tu caja
+registradora"), implementada en `PosHardwareSection.astro` con botones
+"Ver video" (mismo patrón `<dialog>` del Hero) — **queda SOLO EN LOCAL**,
+sin commit/push/deploy, pendiente de que el usuario la revise en su
+propio navegador (dev server dejado corriendo + pestaña abierta a
+propósito) antes de decidir. Se documentó también un runbook completo
+de despliegue para ese repo (`VULTR/prodDoc.html`, gitignored, mismo
+patrón que `portalFac/VULTR/`) porque otra sesión no tenía el acceso
+SSH documentado y no podía desplegar sola.

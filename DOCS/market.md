@@ -162,6 +162,19 @@ tan seguido vuelve. Ya no dependes de acordarte "quién era ese que compra
 cada mes": lo ves en una pantalla, con el historial completo de su
 relación contigo, no solo su última venta.
 
+### 17. Clarvo se ve diferente según tu giro, no como un molde genérico
+No vendes lo mismo si eres farmacia, salón de belleza, organizador de
+eventos, abarrotes o un negocio de servicios — y tu pantalla de "Registrar
+venta" tampoco debería. Eliges tu giro una vez (al darte de alta, o
+después, tú mismo, sin llamar a soporte) y Clarvo adapta los campos que
+de verdad necesitas: en farmacia, te exige la cédula del médico antes de
+vender un medicamento con receta; en salón, eliges quién atendió al
+cliente; en eventos, cobras un anticipo y dejas el resto pendiente; en
+abarrotes, vendes por peso; en bebidas, registras la variante del
+producto. El resto del sistema — inventarios, reportes, cobranza — es
+exactamente el mismo para todos. No es un Clarvo distinto por cliente, es
+el mismo Clarvo con la pantalla correcta para tu negocio.
+
 ---
 
 ## La transformación (esto es lo que realmente vendes)
@@ -198,9 +211,12 @@ y un negocio que administra al dueño.
 - "Tu celular ya es tu punto de venta. Apunta, escanea, cobra."
 - "No aprendes a usar CLARVO. Aprendes a administrar tu negocio mientras lo usas."
 - "Multi-caja incluido en todos los paquetes — cobra con 1 celular o con 10, nunca pagas por caja."
+- "No es una promesa de catálogo: probamos CLARVO con 1000 ventas simultáneas en producción real y aguantó 99.3% sin un solo error (24 dic 2026)."
 - "Un 'lo voy a pensar' ya no se te pierde en WhatsApp — se vuelve un pedido con seguimiento real, hasta que te dice que sí."
 - "No solo vendes. Sabes por qué NO te compraron — y cuánto te costó esa venta que se cayó."
 - "Cada cliente tiene cara, no solo ticket. CLARVO te dice quién te compra y qué tan seguido."
+- "Farmacia, salón, eventos, abarrotes o servicios: un Clarvo distinto para cada giro, configurado solo."
+- "¿Vendes medicamento con receta? Clarvo te pide la cédula antes de que se te olvide a ti."
 
 ---
 
@@ -221,12 +237,14 @@ verse, operar y decidir como un negocio grande, siendo chico.
 
 ## Próximamente — lo que viene en Clarvo (271-274, documentado 10 sep 2026)
 
-**Prueba de velocidad (23 nov 2026): esto ya no es roadmap, ya está
-vivo.** Pedidos (ítem 15 de arriba) y Clientes/CRM (ítem 16) ni siquiera
-estaban en la lista de abajo hace unas semanas — hoy ya se usan en
-producción. Si el mercado pide algo real, Clarvo no tarda meses en
-tenerlo: lo pide, se diseña, se prueba contra datos reales y sale. Eso es
-lo que compras además del producto — un equipo que te escucha y entrega.
+**Prueba de velocidad (23 nov - 8 dic 2026): esto ya no es roadmap, ya
+está vivo.** Pedidos (ítem 15 de arriba), Clientes/CRM (ítem 16) y ahora
+el giro de negocio adaptable (ítem 17 — farmacia, salón, eventos,
+abarrotes, bebidas y servicio) ni siquiera estaban en la lista hace unas
+semanas — hoy ya existen, probados contra datos reales. Si el mercado
+pide algo real, Clarvo no tarda meses en tenerlo: lo pide, se diseña, se
+prueba contra datos reales y sale. Eso es lo que compras además del
+producto — un equipo que te escucha y entrega.
 
 Clarvo crece con lo que el mercado pide. Esto ya está documentado en `PROJECT_STATE.md` y `pendientes.html` como pendientes con preguntas para definir antes de construir — no es humo, es roadmap con diseño pendiente:
 

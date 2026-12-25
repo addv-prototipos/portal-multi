@@ -364,6 +364,8 @@ comprobante por correo al cliente.
 - Todos los campos son obligatorios.
 - Formulario y lista lado a lado en pantallas anchas; formulario `sticky`; "Registrar venta" expandible/colapsable con preferencia recordada.
 - Envío de correo de confirmación con diseño de ticket (fire-and-forget).
+- **El No. Venta es único incluso con varias ventas registradas en el mismo instante** (ej. varios cajeros cobrando a la vez en el mismo tenant) — confirmado real con prueba de carga en producción (punto 546, 24 dic 2026): el placeholder temporal que arma el folio real (`INSERT` → `UPDATE` tras conocer el id autoincremental) se genera único por petición, nunca un valor repetido que pueda chocar bajo concurrencia.
+- **Registrar una venta nunca se bloquea por un límite pensado para intentos de login fallidos**, aunque varias ventas lleguen al mismo tiempo en el mismo tenant (punto 547, 24 dic 2026) — verificado real hasta 550-600 ventas simultáneas sin error; por encima de eso aplica el límite de volumen intencional de la plataforma (600 peticiones/15min por tenant), no un rechazo espurio.
 
 ### US-062 — Capturar la venta como lista de productos
 Como **administrador**, quiero armar la venta agregando productos uno por uno (concepto + precio
