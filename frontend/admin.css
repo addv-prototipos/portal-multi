@@ -9537,6 +9537,7 @@ tr.unm-row-proy { background: var(--color-warn-soft); }
   display: flex;
   flex-direction: column;
   min-width: 0;
+  flex: 1;
 }
 
 /* Efecto lupa (Inventarios + sugerencias de producto en Ventas): un solo
@@ -10036,6 +10037,7 @@ tr.unm-row-proy { background: var(--color-warn-soft); }
   display: flex;
   flex-direction: column;
   min-width: 0;
+  flex: 1;
 }
 .orden-inventario-seleccionado-info strong {
   color: var(--color-ink);
@@ -10043,6 +10045,30 @@ tr.unm-row-proy { background: var(--color-warn-soft); }
 .orden-inventario-seleccionado-info span {
   font-size: 12.5px;
   color: var(--color-ink-soft);
+}
+
+/* Contacto conocido con/sin cuenta de portal — buscador de "Cliente ya
+   registrado" (Ventas) y Clientes (CRM). Mismo lenguaje de pastilla que
+   .crm-badge, nunca un color nuevo. */
+.badge-portal {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex: none;
+}
+.badge-portal.activo { background: rgba(31, 174, 107, .12); color: #1FAE6B; }
+.badge-portal.sin { background: var(--color-bg); color: var(--color-ink-soft); border: 1px solid var(--color-border); }
+
+/* Aviso informativo (no es un error) de que "Nombre del cliente" cambió
+   sola la pestaña a "Cliente nuevo" — mismo tono que field-hint, con el
+   acento de marca para que se note que algo ocurrió. */
+.field-hint-aviso {
+  color: var(--color-accent);
+  font-weight: 600;
 }
 #orden-inventario-unidades-field {
   margin-top: 12px;
@@ -12617,15 +12643,31 @@ tr.unm-row-proy { background: var(--color-warn-soft); }
   font-size: 13.5px; font-family: inherit; background: var(--color-bg); color: var(--color-ink);
 }
 .crm-split-search input:focus { outline: none; border-color: var(--color-accent); background: var(--color-surface); }
+/* Punto en curso: la fila ya NO es un solo <button> — ganó una 2da acción
+   ("Invitar"), y un <button> nunca puede anidar otro <button> (mismo
+   criterio ya documentado en CLAUDE.md para las tarjetas del asistente de
+   planes) — ahora es un <div> contenedor con 2 <button> hermanos. */
 .crm-split-item {
-  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border: none; background: none;
-  padding: 11px 14px; border-bottom: 1px solid var(--color-border); cursor: pointer; font-family: inherit;
+  display: flex; align-items: center; border-bottom: 1px solid var(--color-border);
 }
 .crm-split-item:hover { background: var(--color-accent-soft); }
 .crm-split-item.is-active { background: var(--color-accent-soft); box-shadow: inset 3px 0 0 var(--color-accent); }
+.crm-split-item-toggle {
+  display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; text-align: left; border: none; background: none;
+  padding: 11px 14px; cursor: pointer; font-family: inherit;
+}
+.crm-item-invitar { flex: none; margin: 0 12px 0 0; padding: 5px 10px; font-size: 11px; }
 .crm-split-item-texto { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.crm-split-item-nombre { font-weight: 700; font-size: 13.5px; color: var(--color-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crm-split-item-nombre { font-weight: 700; font-size: 13.5px; color: var(--color-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; }
 .crm-split-item-sub { font-size: 11.5px; color: var(--color-ink-soft); }
+
+.dot-portal { width: 7px; height: 7px; border-radius: 50%; flex: none; display: inline-block; }
+.dot-portal.activo { background: #1FAE6B; }
+.dot-portal.sin { background: var(--color-ink-soft); opacity: .5; }
+
+.segcontrol { display: inline-flex; background: var(--color-bg); border: 1px solid var(--color-border); border-radius: 999px; padding: 3px; margin: 12px 14px 0; }
+.segcontrol button { appearance: none; border: none; background: none; font-family: inherit; font-size: 11px; font-weight: 700; padding: 5px 12px; border-radius: 999px; color: var(--color-ink-soft); cursor: pointer; }
+.segcontrol button[aria-pressed="true"] { background: var(--color-surface); color: var(--color-accent); box-shadow: var(--shadow-card); }
 
 .crm-avatar {
   width: 34px; height: 34px; border-radius: 9px; display: flex; align-items: center; justify-content: center;

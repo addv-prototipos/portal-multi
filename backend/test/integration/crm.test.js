@@ -160,4 +160,36 @@ describe('CRM: GET /api/admin/crm/contactos', () => {
       id: 3, identificador: null, activo: false, segmento: 'inactivo',
     });
   });
+
+  // Punto en curso: antes TODO contacto de este listado tenía cuenta de
+  // portal (la fuente era solo `usuarios`) — ahora backend/utils/
+  // contactosConocidos.js también trae contactos capturados nada más al
+  // pagar, sin cuenta (`portal: 0`, `id` = su `contact_key`, nunca un id
+  // numérico de `usuarios`). `portal` debe viajar tal cual al frontend —
+  // es lo que habilita el botón "Invitar" del lado del CRM.
+  test('contacto capturado sin cuenta de portal: portal=false, identificador null aunque no sea SINFISCAL', async () => {
+    poolControl.query.mockResolvedValueOnce([[tenantFila()]]);
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    pool.query.mockResolvedValueOnce([
+      [
+        {
+          id: 'n:mario reyes', rfc: null, nombre: 'Mario Reyes', email: null,
+          telefono: null, creado_en: '2026-12-12 10:00:00', activo: 1, portal: 0,
+          total_pedidos: 0, ultima_actividad_pedido: null,
+          total_ventas: 1, valor_total: '450.00', ultima_venta: '2026-12-12 10:00:00',
+        },
+      ],
+    ]);
+
+    const res = await request(app)
+      .get('/api/admin/crm/contactos')
+      .set('X-Tenant-Slug', 'norte')
+      .auth(usuario, password);
+
+    expect(res.status).toBe(200);
+    expect(res.body.contactos).toHaveLength(1);
+    expect(res.body.contactos[0]).toMatchObject({
+      id: 'n:mario reyes', portal: false, identificador: null, nombre: 'Mario Reyes', totalVentas: 1,
+    });
+  });
 });

@@ -1886,8 +1886,9 @@
 
               <div class="field">
                 <label for="orden-nombre-cliente">Nombre del cliente <span class="field-mark optional">(opcional)</span></label>
-                <input type="text" id="orden-nombre-cliente" placeholder="Ej. Juan Pérez, o el nombre del negocio" maxlength="200" autocomplete="off" />
-                <p class="field-hint">Para identificarlo en Ventas, Cuentas por cobrar y la búsqueda, incluso sin correo ni ticket.</p>
+                <input type="text" id="orden-nombre-cliente" placeholder="Ej. Juan Pérez, 55 1234 5678, o el nombre del negocio" maxlength="200" autocomplete="off" />
+                <p class="field-hint">Para identificarlo en Ventas, Cuentas por cobrar y la búsqueda — acepta nombre, negocio o celular. Si escribes aquí sin antes buscar a alguien, se registra como cliente nuevo.</p>
+                <p class="field-hint field-hint-aviso" id="orden-cliente-auto-nuevo-aviso" role="status" hidden>Cambiamos a "Cliente nuevo" para registrarlo — la próxima venta ya lo puedes buscar.</p>
                 <p class="field-error" id="error-orden-nombre-cliente" role="alert"></p>
               </div>
               </div>
@@ -1904,16 +1905,25 @@
                 </div>
 
                 <div id="orden-email-registrado-wrap">
-                  <div class="field">
-                    <div class="orden-campo-header">
-                      <label for="orden-email">Correo electrónico <span class="required">*</span></label>
-                      <span class="csf-badge" id="orden-csf-badge" hidden>CSF validada</span>
+                  <div class="field orden-inventario-buscar-field" id="orden-cliente-buscar-wrap">
+                    <label for="orden-cliente-buscar">Buscar cliente <span class="required">*</span></label>
+                    <input type="text" id="orden-cliente-buscar" placeholder="Nombre, correo, RFC o celular…" autocomplete="off" />
+                    <div class="orden-inventario-sugerencias" id="orden-cliente-sugerencias" hidden></div>
+                    <p class="field-hint">Muestra coincidencias con o sin cuenta de portal — nunca solo clientes con constancia fiscal.</p>
+                    <p class="field-error" id="error-orden-cliente-buscar" role="alert"></p>
+                  </div>
+                  <input type="hidden" id="orden-email" />
+
+                  <div class="orden-inventario-seleccionado" id="orden-cliente-seleccionado" hidden>
+                    <div class="orden-inventario-seleccionado-info">
+                      <strong id="orden-cliente-seleccionado-nombre"></strong>
+                      <span id="orden-cliente-seleccionado-detalle"></span>
                     </div>
-                    <select id="orden-email">
-                      <option value="">Selecciona un correo</option>
-                    </select>
-                    <p class="field-hint">Lista cualquier cliente con cuenta en el portal. Los que ya tienen Constancia de Situación Fiscal muestran RFC y régimen fiscal.</p>
-                    <p class="field-error" id="error-orden-email" role="alert"></p>
+                    <span class="csf-badge" id="orden-csf-badge" hidden>CSF validada</span>
+                    <span class="badge-portal" id="orden-cliente-seleccionado-badge"></span>
+                    <button type="button" class="btn-icon" id="btn-orden-cliente-quitar" aria-label="Quitar selección">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+                    </button>
                   </div>
 
                   <div class="field" id="orden-datos-cliente" hidden>
@@ -7138,7 +7148,7 @@
               <input type="text" id="inv-compatibilidad-modelo" maxlength="80" placeholder="Modelo (ej. Sentra)" autocomplete="off" />
               <input type="number" id="inv-compatibilidad-anio-desde" placeholder="Año desde" min="1900" max="2100" />
               <input type="number" id="inv-compatibilidad-anio-hasta" placeholder="Año hasta" min="1900" max="2100" />
-              <button type="button" class="btn-secondary" id="btn-inv-compatibilidad-agregar">Agregar</button>
+              <button type="button" class="btn btn-secondary" id="btn-inv-compatibilidad-agregar">Agregar</button>
             </div>
             <p class="field-error" id="inv-compatibilidad-error" role="alert"></p>
           </div>
@@ -7170,7 +7180,7 @@
             <div class="inv-compatibilidad-alta">
               <input type="number" id="inv-precio-volumen-cantidad" placeholder="A partir de (cantidad)" min="0.001" step="0.001" />
               <input type="text" inputmode="decimal" id="inv-precio-volumen-precio" placeholder="Precio unitario (MXN)" autocomplete="off" />
-              <button type="button" class="btn-secondary" id="btn-inv-precio-volumen-agregar">Agregar</button>
+              <button type="button" class="btn btn-secondary" id="btn-inv-precio-volumen-agregar">Agregar</button>
             </div>
             <p class="field-error" id="inv-precio-volumen-error" role="alert"></p>
           </div>

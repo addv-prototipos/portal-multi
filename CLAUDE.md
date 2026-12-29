@@ -1152,6 +1152,21 @@ usado en todo este repo hasta hoy) cuenta como prueba de
   por ser build de Docker separado — no mezclar entre archivos). Nunca un
   botón de texto completo ("Gestionar"/"Editar"/"Eliminar") como acción de
   fila — ver PROJECT_STATE.md punto 336.
+- **`class="btn-secondary ..."` (o `btn-primary`) SIN la clase base
+  `.btn` se ve como un `<button>` sin ningún estilo** (punto 553,
+  2026-12-29, reportado por el usuario con captura): `.btn-secondary`/
+  `.btn-primary` (`style.css`) solo definen color/fondo/borde —
+  padding, border-radius, tipografía y cursor viven en `.btn`. Sin esa
+  clase base, el botón cae al estilo por defecto del navegador (blanco,
+  borde gris, Arial), y a simple vista no se nota el motivo (ninguna
+  clase "falta" visualmente en el HTML, solo falta UNA de las dos que
+  se necesitan juntas). Encontrado 5 veces en `admin.js`/`admin.html`
+  (2 del CRM de ese mismo punto + 3 preexistentes de Refaccionaria/
+  Pedidos) — antes de dar por bueno cualquier botón con `btn-secondary`/
+  `btn-primary`, confirmar que también lleve `btn` (`grep -noE
+  'class="[^"]*btn-(secondary|primary)[^"]*"' <archivo> | grep -vE
+  '"btn '`). Control usa su propio sistema de botones
+  (`crearBotonAccion()`) y nunca comparte esta clase, no aplica ahí.
 - **Cero emojis** en producción, correos y también en
   propuestas/mockups/Artifacts de diseño — sustituir por los SVG
   feather-like ya usados en el sitio o un `<span>` circular de color. Esto

@@ -1975,3 +1975,98 @@ propósito) antes de decidir. Se documentó también un runbook completo
 de despliegue para ese repo (`VULTR/prodDoc.html`, gitignored, mismo
 patrón que `portalFac/VULTR/`) porque otra sesión no tenía el acceso
 SSH documentado y no podía desplegar sola.
+
+## 2026-12-29 — Foco en error numérico de Inventarios + borrador de "Nuevo producto", desplegado a producción (punto 552)
+
+Usuario reportó con captura: el popup "Nuevo producto" mostraba
+"Alguno de los campos numéricos no es válido" sin decir cuál ni
+enfocarlo. Propuesta 4A/5A (Artifact de propuestas visuales) confirmada
+e implementada: backend con código de error propio por cada uno de los
+5 campos numéricos (antes compartían uno solo); frontend valida los 5
+antes de enviar y enfoca el real con `setFieldError()`+`.focus()`+
+`scrollIntoView()` (mismo patrón ya usado en
+`ticket-modal-monto-manual`); 3 elementos `error-*` que faltaban en el
+HTML, agregados. Más allá de lo pedido como bug, se construyó la
+funcionalidad de borrador automático: cerrar el popup sin guardar con
+datos capturados los guarda solo en `localStorage` (namespaced por
+tenant+usuario) y avisa con un toast; reabrir "+ Nuevo producto" detecta
+el borrador y pregunta continuar o descartar con un diálogo dedicado
+nuevo.
+
+Dato relevante para cualquier sesión futura: otra sesión/agente seguía
+escribiendo EN VIVO sobre `backend/server.js` (una feature de CRM aún
+sin aprobar) mientras esta sesión trabajaba en el mismo working tree —
+confirmado viendo hunks de diff reaparecer después de un `git stash`.
+Se resolvió sin pisar ese trabajo: se aisló el ÚNICO hunk propio
+(`validarCuerpoProducto`) de los otros 5 (CRM) con un patch quirúrgico
+aplicado solo al índice (`git apply --cached --recount`), y se commiteó
+(`74344d2`) solo eso — el CRM sigue intacto, sin commitear, en el
+working tree.
+
+Probado: `node --check` limpio, Jest backend 1546/1548 (2 fallos
+preexistentes sin relación, uno de ellos justamente por depender de un
+archivo del CRM no commiteado de la otra sesión). Funcional real contra
+Docker/MySQL con un tenant+usuario de prueba creados y borrados al
+cerrar — confirmado foco real, guardado/resume de borrador, y guardado
+exitoso con producto verificado en BD. De paso se encontró y corrigió un
+drift de esquema real (no relacionado) en el tenant de prueba usado.
+
+Desplegado a `clarvo.mx` con permiso explícito del usuario: backup real
+de `mysql-primary`, `git archive HEAD` solo de `backend`+`frontend`
+(nunca el working tree, para no llevarse el CRM sin aprobar), modo
+mantenimiento durante el corte, `md5sum` verificado, rebuild +
+`service update --force`, confirmado en vivo que el código quedó
+servido. El clasificador de auto-mode bloqueó 2 comandos SSH por tocar
+filesystem de producción — se detuvo y pidió permiso en vez de
+intentar rodearlo, se retomó con autorización explícita del usuario
+paso por paso. `control/` nunca se tocó. Documentado como punto 552 en
+`PROJECT_STATE.md`.
+
+## 2026-12-29 — CRM incluye clientes sin portal + buscador en Registrar venta, Opción B (punto 553)
+
+Usuario pidió que el CRM muestre también a los clientes capturados solo
+al pagar (sin cuenta de portal), distinguirlos visualmente, poder
+invitarlos desde ahí, y cambiar el combo de "Cliente ya registrado" de
+Ventas por un buscador (nombre/correo/RFC/celular). 3 propuestas
+visuales (Artifact interactivo); eligió Opción B (segmentado Todos/Con
+portal/Sin portal + "Invitar" siempre visible). Ajuste a mitad de
+implementación: escribir en "Nombre del cliente" sin buscar antes
+cambia sola la pestaña a "Cliente nuevo".
+
+Backend nuevo `backend/utils/contactosConocidos.js` (union `usuarios`
++ contactos capturados en `ordenes_compra`/`pedidos` sin cuenta,
+deduplicados por correo o nombre normalizado) usado por
+`GET /api/admin/crm/contactos` y `GET /api/admin/correos-registrados`
+(este último SIGUE sin `requiereFeature('crmHabilitado')` a propósito).
+Validación de `POST /api/admin/ordenes-compra` relajada: "Cliente ya
+registrado" acepta cualquier correo ya conocido, no solo cuentas de
+portal. Frontend: buscador reemplaza el `<select>` de correo (reusa
+`.orden-inventario-buscar-field`), autofill de "Nombre del cliente",
+auto-switch a "Cliente nuevo", CRM con segmentado + botón Invitar (fila
+y detalle) que abre el modal de "Crear usuario" ya existente, sin
+backend nuevo de invitación.
+
+**Incidente de concurrencia real**: la sesión del punto 552 sobrescribió
+`backend/server.js` completo y, por separado, `admin.html`/`admin.js`/
+`admin.css` completos mientras ambas trabajaban el mismo working tree —
+2 pérdidas reales (no solo comingling), detectadas con `git diff --stat`
+devolviendo 0 donde debía haber cambios. Las 5 ediciones se reaplicaron
+desde cero después de que el usuario confirmó que la otra sesión ya
+había terminado.
+
+**Hallazgo adicional pedido por el usuario**: "Invitar a activar su
+cuenta" se veía sin ningún estilo (captura real) — llevaba
+`class="btn-secondary"` sin la clase base `.btn` (padding/radio/
+tipografía viven en `.btn`, no en `.btn-secondary`). Auditoría del mismo
+patrón en todo el sitio encontró 2 casos preexistentes más
+(Refaccionaria, Pedidos) — los 5 corregidos, Control y portal de
+clientes sin ningún caso.
+
+Pruebas: 81/81 en los 3 archivos de Jest tocados (2 nuevos casos + 1
+archivo nuevo), suite completa 1548/1548 sin regresiones. Funcional
+real: SQL vía `curl` directo contra MySQL (t1), clics reales en Chrome
+DevTools MCP (venta con auto-switch, CRM con ambos tipos, Invitar
+abriendo "Crear usuario" prefilled, botones ya con el estilo correcto).
+Datos de prueba limpiados. Sin desplegar a producción, sin commitear
+hasta este punto — pendiente de confirmación de cada paso, mismo
+criterio que los puntos 549-552.

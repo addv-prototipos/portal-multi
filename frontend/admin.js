@@ -846,6 +846,17 @@
     ordenNombreInfo: document.getElementById('orden-nombre-info'),
     ordenRegimenInfo: document.getElementById('orden-regimen-info'),
     ordenCsfBadge: document.getElementById('orden-csf-badge'),
+    // Buscador de "Cliente ya registrado" (reemplaza el combo de correo) —
+    // nombre, correo, RFC o celular; incluye contactos sin cuenta de portal.
+    ordenClienteBuscarWrap: document.getElementById('orden-cliente-buscar-wrap'),
+    ordenClienteBuscar: document.getElementById('orden-cliente-buscar'),
+    ordenClienteSugerencias: document.getElementById('orden-cliente-sugerencias'),
+    ordenClienteSeleccionado: document.getElementById('orden-cliente-seleccionado'),
+    ordenClienteSeleccionadoNombre: document.getElementById('orden-cliente-seleccionado-nombre'),
+    ordenClienteSeleccionadoDetalle: document.getElementById('orden-cliente-seleccionado-detalle'),
+    ordenClienteSeleccionadoBadge: document.getElementById('orden-cliente-seleccionado-badge'),
+    btnOrdenClienteQuitar: document.getElementById('btn-orden-cliente-quitar'),
+    ordenClienteAutoNuevoAviso: document.getElementById('orden-cliente-auto-nuevo-aviso'),
     // Método de entrega (correo / imprimir), paso final del wizard
     btnOrdenEntregaCorreo: document.getElementById('btn-orden-entrega-correo'),
     btnOrdenEntregaImprimir: document.getElementById('btn-orden-entrega-imprimir'),
@@ -13699,10 +13710,19 @@
   // un cliente nuevo a mano — ver btnOrdenClienteRegistrado/Nuevo abajo.
   let ordenModoClienteNuevo = false;
 
-  // Cache de los correos ya cargados (con su RFC y nombre/razón social),
-  // para no tener que pedirle al servidor los datos de nuevo cada vez que
-  // el administrador cambia la selección del desplegable.
+  // Cache de contactos ya cargados (con su RFC/régimen fiscal cuando
+  // aplica), para no tener que pedirle al servidor los datos de nuevo cada
+  // vez que el administrador busca/cambia la selección. Punto en curso:
+  // ya NO son solo cuentas de portal — también entran contactos
+  // capturados nada más al pagar, sin cuenta (`portal: false`,
+  // ver backend/utils/contactosConocidos.js). Mismo cache que ya usa el
+  // buscador de "Nuevo pedido" (clientesPedidoFiltrados más abajo).
   let correosRegistradosCache = [];
+  // Contacto elegido en el buscador de "Cliente ya registrado" — null
+  // mientras no se haya seleccionado nada. A diferencia del combo viejo,
+  // ya no basta con leer `els.ordenEmail.value` (un contacto sin correo,
+  // solo con celular, es válido) — este objeto es la fuente real.
+  let ordenClienteSeleccionado = null;
 
   async function cargarCorreosRegistrados() {
     const authHeader = getAuthHeader();
@@ -13714,71 +13734,129 @@
       if (!res.ok) return;
       const data = await res.json();
       correosRegistradosCache = data.correos || [];
-      const seleccionPrevia = els.ordenEmail.value;
-      els.ordenEmail.innerHTML = '<option value="">Selecciona un correo</option>';
-      correosRegistradosCache.forEach((correo) => {
-        const option = document.createElement('option');
-        option.value = correo.email;
-        // Homologado con stitch/: correo + razón social en la misma
-        // línea, cuando el registro trae nombre — antes solo el correo,
-        // había que abrir el detalle de solo lectura de abajo para ver
-        // a quién correspondía.
-        option.textContent = correo.nombre ? `${correo.email} — ${correo.nombre}` : correo.email;
-        els.ordenEmail.appendChild(option);
-      });
-      if (seleccionPrevia) els.ordenEmail.value = seleccionPrevia;
-      actualizarDatosClienteOrden();
     } catch (err) {
-      // El desplegable se queda vacío (solo con "Selecciona un correo"); el
-      // administrador puede reintentar actualizando la vista.
+      // El cache se queda como estaba (o vacío); el administrador puede
+      // reintentar actualizando la vista.
     }
   }
 
-  // Muestra los datos asociados al correo seleccionado, de solo
-  // lectura — confirmación visual para que el administrador verifique
-  // que son los datos correctos antes de registrar la orden, nunca un
-  // campo editable. Punto 377: el desplegable ya lista cualquier cliente
-  // del portal (con o sin CSF subida), así que el nivel de detalle
-  // disponible varía por cliente — 3 casos, de más a menos completo:
-  //   1. Con RFC (CSF validada): RFC + nombre/razón social + régimen
-  //      fiscal, igual que siempre para estos clientes.
-  //   2. Sin RFC pero con nombre (lo capturó en "Mi cuenta"): solo el
-  //      nombre — mostrar "RFC: —" encima de un nombre real confundía,
-  //      daba a entender que el dato se perdió en vez de que nunca
-  //      existió.
-  //   3. Sin RFC y sin nombre: no hay nada más que confirmar — se muestra
-  //      el correo mismo (ya seleccionado en el desplegable, pero se
-  //      repite aquí para mantener el mismo bloque de confirmación en
-  //      los 3 casos, en vez de que el bloque desaparezca por completo).
+  // Muestra los datos fiscales de solo lectura del contacto elegido —
+  // confirmación visual para que el administrador verifique antes de
+  // registrar la orden, nunca un campo editable. Solo aplica cuando el
+  // contacto SÍ tiene Constancia de Situación Fiscal validada (RFC real)
+  // — el nombre/correo/celular del contacto ya se ve en el chip de
+  // "seleccionado", repetirlos aquí sin RFC no aporta nada nuevo.
   function actualizarDatosClienteOrden() {
-    const correo = correosRegistradosCache.find((c) => c.email === els.ordenEmail.value);
+    const correo = ordenClienteSeleccionado;
     els.ordenRfcInfo.hidden = true;
     els.ordenRegimenInfo.hidden = true;
     els.ordenNombreInfo.hidden = true;
     els.ordenCsfBadge.hidden = true;
-    if (!correo) {
+    if (!correo || !correo.rfc) {
       els.ordenDatosCliente.hidden = true;
       return;
     }
-    if (correo.rfc) {
-      els.ordenRfcInfo.textContent = `RFC: ${correo.rfc}`;
-      els.ordenRfcInfo.hidden = false;
-      els.ordenNombreInfo.textContent = `Nombre / Razón social: ${correo.nombre || '—'}`;
-      els.ordenNombreInfo.hidden = false;
-      els.ordenRegimenInfo.textContent = `Régimen fiscal: ${correo.regimen_fiscal || '—'}`;
-      els.ordenRegimenInfo.hidden = false;
-      els.ordenCsfBadge.hidden = false;
-    } else if (correo.nombre) {
-      els.ordenNombreInfo.textContent = `Nombre / Razón social: ${correo.nombre}`;
-      els.ordenNombreInfo.hidden = false;
-    } else {
-      els.ordenNombreInfo.textContent = `Correo: ${correo.email}`;
-      els.ordenNombreInfo.hidden = false;
-    }
+    els.ordenRfcInfo.textContent = `RFC: ${correo.rfc}`;
+    els.ordenRfcInfo.hidden = false;
+    els.ordenNombreInfo.textContent = `Nombre / Razón social: ${correo.nombre || '—'}`;
+    els.ordenNombreInfo.hidden = false;
+    els.ordenRegimenInfo.textContent = `Régimen fiscal: ${correo.regimen_fiscal || '—'}`;
+    els.ordenRegimenInfo.hidden = false;
+    els.ordenCsfBadge.hidden = false;
     els.ordenDatosCliente.hidden = false;
   }
 
-  els.ordenEmail.addEventListener('change', actualizarDatosClienteOrden);
+  // Buscador de "Cliente ya registrado" — nombre, correo, RFC o celular,
+  // con o sin cuenta de portal (mismo criterio que clientesPedidoFiltrados
+  // de Pedidos, con RFC agregado al filtro).
+  function clientesOrdenFiltrados(termino) {
+    const q = termino.trim().toLowerCase();
+    if (!q) return [];
+    const qTel = q.replace(/\D/g, '');
+    return correosRegistradosCache.filter((c) => {
+      const nombre = (c.nombre || '').toLowerCase();
+      const email = (c.email || '').toLowerCase();
+      const rfc = (c.rfc || '').toLowerCase();
+      const telefono = (c.telefono || '').replace(/\D/g, '');
+      return (
+        nombre.includes(q) || email.includes(q) || rfc.includes(q) || (qTel && telefono.includes(qTel))
+      );
+    }).slice(0, 8);
+  }
+
+  function renderSugerenciasClienteOrden(resultados) {
+    const contenedorEl = els.ordenClienteSugerencias;
+    if (!resultados.length) {
+      contenedorEl.hidden = true;
+      contenedorEl.innerHTML = '';
+      return;
+    }
+    contenedorEl.innerHTML = resultados
+      .map((c, i) => `
+        <button type="button" class="orden-inventario-sugerencia" data-i="${i}">
+          <span class="orden-inventario-sugerencia-texto">
+            <span class="orden-inventario-sugerencia-nombre">${escapeHtml(c.nombre || c.email || c.telefono || 'Sin nombre')}</span>
+            <span class="orden-inventario-sugerencia-detalle">${escapeHtml([c.email, c.telefono].filter(Boolean).join(' · ') || 'Sin más datos')}</span>
+          </span>
+          <span class="badge-portal ${c.portal ? 'activo' : 'sin'}">${c.portal ? 'Portal activo' : 'Sin portal'}</span>
+        </button>`)
+      .join('');
+    contenedorEl.hidden = false;
+    contenedorEl.querySelectorAll('.orden-inventario-sugerencia').forEach((btn) => {
+      btn.addEventListener('click', () => seleccionarClienteOrden(resultados[Number(btn.dataset.i)]));
+    });
+  }
+
+  function seleccionarClienteOrden(contacto) {
+    ordenClienteSeleccionado = contacto;
+    els.ordenEmail.value = contacto.email || '';
+    els.ordenClienteBuscarWrap.hidden = true;
+    els.ordenClienteSeleccionado.hidden = false;
+    els.ordenClienteSeleccionadoNombre.textContent = contacto.nombre || contacto.email || contacto.telefono || 'Sin nombre';
+    els.ordenClienteSeleccionadoDetalle.textContent = [contacto.email, contacto.telefono].filter(Boolean).join(' · ') || 'Sin más datos';
+    els.ordenClienteSeleccionadoBadge.textContent = contacto.portal ? 'Portal activo' : 'Sin portal';
+    els.ordenClienteSeleccionadoBadge.className = `badge-portal ${contacto.portal ? 'activo' : 'sin'}`;
+    els.ordenClienteBuscar.value = '';
+    renderSugerenciasClienteOrden([]);
+    setFieldError('orden-cliente-buscar', '');
+    actualizarDatosClienteOrden();
+    // Para identificar la venta aunque el contacto no tenga correo —
+    // mismo autofill que ya hace el buscador de "Nuevo pedido".
+    if (!els.ordenNombreCliente.value.trim() && contacto.nombre) {
+      els.ordenNombreCliente.value = contacto.nombre;
+    }
+  }
+
+  function limpiarClienteOrdenSeleccion() {
+    ordenClienteSeleccionado = null;
+    els.ordenEmail.value = '';
+    els.ordenClienteBuscarWrap.hidden = false;
+    els.ordenClienteSeleccionado.hidden = true;
+    els.ordenClienteBuscar.value = '';
+    renderSugerenciasClienteOrden([]);
+    actualizarDatosClienteOrden();
+  }
+
+  els.ordenClienteBuscar.addEventListener('input', () => {
+    renderSugerenciasClienteOrden(clientesOrdenFiltrados(els.ordenClienteBuscar.value));
+  });
+  els.btnOrdenClienteQuitar.addEventListener('click', () => {
+    limpiarClienteOrdenSeleccion();
+    els.ordenClienteBuscar.focus();
+  });
+
+  // "Nombre del cliente" reconoce que está escribiendo a un cliente que
+  // todavía no eligió del buscador — cambia sola la pestaña a "Cliente
+  // nuevo" (punto en curso, pedido explícito del usuario) sin que el
+  // cajero tenga que acordarse de hacerlo a mano. Si ya hay un contacto
+  // elegido del buscador, no se toca nada: solo está ajustando la
+  // etiqueta de ese contacto.
+  els.ordenNombreCliente.addEventListener('input', () => {
+    if (els.ordenNombreCliente.value.trim() && !ordenClienteSeleccionado && !ordenModoClienteNuevo) {
+      aplicarModoClienteOrden(true);
+      if (els.ordenClienteAutoNuevoAviso) els.ordenClienteAutoNuevoAviso.hidden = false;
+    }
+  });
 
   function aplicarModoClienteOrden(esNuevo) {
     ordenModoClienteNuevo = esNuevo;
@@ -13788,15 +13866,15 @@
     els.btnOrdenClienteNuevo.setAttribute('aria-selected', String(esNuevo));
     els.ordenEmailRegistradoWrap.hidden = esNuevo;
     els.ordenEmailNuevoWrap.hidden = !esNuevo;
-    // Limpia el campo del modo que se deja de usar, para no mandar por
-    // error un correo capturado antes de cambiar de modo.
+    // Limpia el campo/selección del modo que se deja de usar, para no
+    // mandar por error un correo/contacto capturado antes de cambiar.
     if (esNuevo) {
-      els.ordenEmail.value = '';
-      setFieldError('orden-email', '');
-      actualizarDatosClienteOrden();
+      limpiarClienteOrdenSeleccion();
+      setFieldError('orden-cliente-buscar', '');
     } else {
       els.ordenEmailNuevo.value = '';
       setFieldError('orden-email-nuevo', '');
+      if (els.ordenClienteAutoNuevoAviso) els.ordenClienteAutoNuevoAviso.hidden = true;
     }
   }
   els.btnOrdenClienteRegistrado.addEventListener('click', () => aplicarModoClienteOrden(false));
@@ -13855,7 +13933,7 @@
     els.ordenEntregaImprimirHint.hidden = !esImprimir;
     els.ordenEntregaSinTicketHint.hidden = !esSinTicket;
     if (!esCorreo) {
-      setFieldError('orden-email', '');
+      setFieldError('orden-cliente-buscar', '');
       setFieldError('orden-email-nuevo', '');
     }
   }
@@ -13990,18 +14068,20 @@
   // acepta email vacío).
   function validarPasoClienteOrden() {
     if (ordenMetodoEntrega !== 'correo') return true;
-    setFieldError('orden-email', '');
+    setFieldError('orden-cliente-buscar', '');
     setFieldError('orden-email-nuevo', '');
-    const email = ordenModoClienteNuevo
-      ? els.ordenEmailNuevo.value.trim().toLowerCase()
-      : els.ordenEmail.value;
     if (ordenModoClienteNuevo) {
+      const email = els.ordenEmailNuevo.value.trim().toLowerCase();
       if (!email || !els.ordenEmailNuevo.checkValidity()) {
         setFieldError('orden-email-nuevo', 'Captura un correo electrónico válido.');
         return false;
       }
-    } else if (!email) {
-      setFieldError('orden-email', 'Selecciona un correo electrónico.');
+    } else if (!ordenClienteSeleccionado) {
+      // Un contacto elegido del buscador es válido aunque no tenga correo
+      // (solo celular) — lo que es obligatorio es ELEGIR a alguien, no que
+      // ese alguien tenga correo (mismo criterio que "Cliente nuevo", que
+      // tampoco exige nombre).
+      setFieldError('orden-cliente-buscar', 'Busca y selecciona un cliente.');
       return false;
     }
     return true;
@@ -15052,7 +15132,7 @@
     setFieldError('orden-producto-cantidad', '');
     document.getElementById('error-orden-producto-general').textContent = '';
     recalcularOrdenDesdeProductos();
-    els.ordenEmail.value = '';
+    limpiarClienteOrdenSeleccion();
     els.ordenEmailNuevo.value = '';
     if (els.ordenNombreCliente) els.ordenNombreCliente.value = '';
     setFieldError('orden-nombre-cliente', '');
@@ -15100,7 +15180,7 @@
     setFieldError('orden-concepto', '');
     setFieldError('orden-cantidad', '');
     setFieldError('orden-descuento', '');
-    setFieldError('orden-email', '');
+    setFieldError('orden-cliente-buscar', '');
     setFieldError('orden-email-nuevo', '');
     actualizarDatosClienteOrden();
     quitarProductoInventarioOrden();
@@ -15184,9 +15264,14 @@
     aplicarModoClienteOrden(Boolean(borrador.modoClienteNuevo));
     if (borrador.modoClienteNuevo) {
       els.ordenEmailNuevo.value = borrador.emailNuevo || '';
-    } else {
-      els.ordenEmail.value = borrador.email || '';
-      actualizarDatosClienteOrden();
+    } else if (borrador.email) {
+      // Ya no hay un <select> que "recuerde" el valor solo — buscamos el
+      // mismo contacto en el cache (normalmente ya cargado, ver
+      // abrirOrdenRegistrarModal) para reconstruir el chip; si por algún
+      // motivo no aparece (cache lento, o el contacto ya no existe), se
+      // arma uno mínimo con el correo guardado para no perder el dato.
+      const match = correosRegistradosCache.find((c) => c.email === borrador.email);
+      seleccionarClienteOrden(match || { email: borrador.email, nombre: borrador.email, telefono: null, portal: false });
     }
     actualizarTotalPreviewOrden();
   }
@@ -15281,7 +15366,7 @@
     setFieldError('orden-concepto', '');
     setFieldError('orden-cantidad', '');
     setFieldError('orden-descuento', '');
-    setFieldError('orden-email', '');
+    setFieldError('orden-cliente-buscar', '');
     setFieldError('orden-email-nuevo', '');
     setFieldError('orden-nombre-cliente', '');
     setFieldError('orden-inventario-unidades', '');
@@ -16773,7 +16858,7 @@
     els.crearUsuarioPerfil.value = prefill.perfil || 'cliente';
     els.crearUsuarioRfc.value = '';
     els.crearUsuarioEmail.value = prefill.email || '';
-    els.crearUsuarioTelefono.value = '';
+    els.crearUsuarioTelefono.value = prefill.telefono || '';
     els.crearUsuarioPassword.value = '';
     els.crearUsuarioPassword.type = 'password';
     els.btnToggleCrearUsuarioPassword.setAttribute('aria-pressed', 'false');
@@ -22247,6 +22332,10 @@
   let crmVistaActual = 'contactos';
   let crmContactoSeleccionadoId = null;
   let crmBusqueda = '';
+  // 'todos' | 'con_portal' | 'sin_portal' — punto en curso: antes TODO
+  // contacto de este listado tenía cuenta de portal; ahora también entran
+  // los capturados nada más al pagar, sin cuenta (`c.portal === false`).
+  let crmFiltroPortal = 'todos';
 
   const CRM_SEGMENTOS = {
     activo: { etiqueta: 'Activo' },
@@ -22464,6 +22553,17 @@
       crmVistaActual = 'metricas';
       renderCrmVistaActual();
     });
+    // Delegado sobre #crm-body (el mismo nodo persiste mientras no se
+    // vuelva a llamar construirEsqueletoCrm) — el botón "Invitar" del
+    // panel de detalle se re-crea cada vez que se elige otro contacto
+    // (innerHTML de #crm-detalle), así que un listener directo se
+    // perdería; delegar evita re-engancharlo en cada selección.
+    document.getElementById('crm-body').addEventListener('click', (ev) => {
+      const btn = ev.target.closest('#crm-detalle-btn-invitar');
+      if (!btn) return;
+      const contacto = crmContactosCache.find((c) => c.id === crmContactoSeleccionadoId);
+      if (contacto) abrirCrearUsuarioModal({ perfil: 'cliente', email: contacto.email, telefono: contacto.telefono });
+    });
   }
 
   function renderCrmVistaActual() {
@@ -22485,25 +22585,39 @@
 
   function crmContactosFiltrados() {
     const q = crmBusqueda.trim().toLowerCase();
-    if (!q) return crmContactosCache;
-    return crmContactosCache.filter((c) =>
-      (c.nombre || '').toLowerCase().includes(q) ||
-      (c.email || '').toLowerCase().includes(q) ||
-      (c.identificador || '').toLowerCase().includes(q)
-    );
+    const qTel = q.replace(/\D/g, '');
+    return crmContactosCache.filter((c) => {
+      if (crmFiltroPortal === 'con_portal' && !c.portal) return false;
+      if (crmFiltroPortal === 'sin_portal' && c.portal) return false;
+      if (!q) return true;
+      const telefono = (c.telefono || '').replace(/\D/g, '');
+      return (
+        (c.nombre || '').toLowerCase().includes(q) ||
+        (c.email || '').toLowerCase().includes(q) ||
+        (c.identificador || '').toLowerCase().includes(q) ||
+        (qTel && telefono.includes(qTel))
+      );
+    });
   }
 
   function renderCrmContactosHtml() {
     if (crmContactosCache.length === 0) {
       return crmVacioIlustradoHtml();
     }
-    const inicial = crmContactosCache.find((c) => c.id === crmContactoSeleccionadoId) || crmContactosCache[0];
+    const totalConPortal = crmContactosCache.filter((c) => c.portal).length;
+    const totalSinPortal = crmContactosCache.length - totalConPortal;
+    const inicial = crmContactosCache.find((c) => c.id === crmContactoSeleccionadoId) || crmContactosFiltrados()[0] || crmContactosCache[0];
     crmContactoSeleccionadoId = inicial.id;
     return `
+      <div class="segcontrol" role="tablist" aria-label="Filtrar por cuenta de portal" id="crm-segcontrol-portal">
+        <button type="button" data-filtro="todos" aria-pressed="${String(crmFiltroPortal === 'todos')}">Todos (${crmContactosCache.length})</button>
+        <button type="button" data-filtro="con_portal" aria-pressed="${String(crmFiltroPortal === 'con_portal')}">Con portal (${totalConPortal})</button>
+        <button type="button" data-filtro="sin_portal" aria-pressed="${String(crmFiltroPortal === 'sin_portal')}">Sin portal (${totalSinPortal})</button>
+      </div>
       <div class="crm-split">
         <div class="crm-split-list">
           <div class="crm-split-search">
-            <input type="search" id="crm-buscar" placeholder="Buscar por nombre, correo o RFC..." value="${escapeHtmlAttr(crmBusqueda)}" autocomplete="off" />
+            <input type="search" id="crm-buscar" placeholder="Buscar por nombre, correo, RFC o celular..." value="${escapeHtmlAttr(crmBusqueda)}" autocomplete="off" />
           </div>
           <div class="crm-split-items"></div>
         </div>
@@ -22512,13 +22626,17 @@
   }
 
   function crmFilaListaHtml(c) {
-    return `<button type="button" class="crm-split-item${c.id === crmContactoSeleccionadoId ? ' is-active' : ''}" data-id="${c.id}">
-      <span class="crm-avatar" style="background:${crmColorAvatar(c.id)}">${crmIniciales(c.nombre)}</span>
-      <span class="crm-split-item-texto">
-        <span class="crm-split-item-nombre">${escapeHtml(c.nombre)}</span>
-        <span class="crm-split-item-sub">${(CRM_SEGMENTOS[c.segmento] || CRM_SEGMENTOS.nuevo).etiqueta} · ${c.totalPedidos + c.totalVentas} operaciones</span>
-      </span>
-    </button>`;
+    const idAttr = escapeHtmlAttr(String(c.id));
+    return `<div class="crm-split-item${c.id === crmContactoSeleccionadoId ? ' is-active' : ''}" data-id="${idAttr}">
+      <button type="button" class="crm-split-item-toggle" data-id="${idAttr}">
+        <span class="crm-avatar" style="background:${crmColorAvatar(c.id)}">${crmIniciales(c.nombre)}</span>
+        <span class="crm-split-item-texto">
+          <span class="crm-split-item-nombre"><span class="dot-portal ${c.portal ? 'activo' : 'sin'}"></span>${escapeHtml(c.nombre)}</span>
+          <span class="crm-split-item-sub">${(CRM_SEGMENTOS[c.segmento] || CRM_SEGMENTOS.nuevo).etiqueta} · ${c.totalPedidos + c.totalVentas} operaciones</span>
+        </span>
+      </button>
+      ${!c.portal ? `<button type="button" class="btn btn-secondary crm-item-invitar" data-id="${idAttr}" title="Invitar a activar su cuenta">Invitar</button>` : ''}
+    </div>`;
   }
 
   function crmRenderListaItems() {
@@ -22527,14 +22645,21 @@
     const lista = crmContactosFiltrados();
     wrap.innerHTML = lista.length
       ? lista.map(crmFilaListaHtml).join('')
-      : `<p class="crm-vacio">Ningún contacto coincide con &quot;${escapeHtml(crmBusqueda)}&quot;. Revisa el nombre, correo o RFC.</p>`;
-    wrap.querySelectorAll('.crm-split-item').forEach((btn) => {
+      : `<p class="crm-vacio">Ningún contacto coincide con &quot;${escapeHtml(crmBusqueda)}&quot;. Revisa el nombre, correo, RFC o celular.</p>`;
+    wrap.querySelectorAll('.crm-split-item-toggle').forEach((btn) => {
       btn.addEventListener('click', () => {
-        crmContactoSeleccionadoId = Number(btn.dataset.id);
-        wrap.querySelectorAll('.crm-split-item').forEach((b) => b.classList.toggle('is-active', Number(b.dataset.id) === crmContactoSeleccionadoId));
+        crmContactoSeleccionadoId = btn.dataset.id;
+        wrap.querySelectorAll('.crm-split-item').forEach((b) => b.classList.toggle('is-active', b.dataset.id === crmContactoSeleccionadoId));
         const detalle = document.getElementById('crm-detalle');
         const contacto = crmContactosCache.find((c) => c.id === crmContactoSeleccionadoId);
         if (detalle && contacto) detalle.innerHTML = renderCrmDetalleHtml(contacto);
+      });
+    });
+    wrap.querySelectorAll('.crm-item-invitar').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const contacto = crmContactosCache.find((c) => c.id === btn.dataset.id);
+        if (contacto) abrirCrearUsuarioModal({ perfil: 'cliente', email: contacto.email, telefono: contacto.telefono });
       });
     });
   }
@@ -22548,16 +22673,27 @@
         crmRenderListaItems();
       });
     }
+    const segcontrol = document.getElementById('crm-segcontrol-portal');
+    if (segcontrol) {
+      segcontrol.querySelectorAll('button').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          crmFiltroPortal = btn.dataset.filtro;
+          segcontrol.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+          crmRenderListaItems();
+        });
+      });
+    }
   }
 
   function renderCrmDetalleHtml(c) {
     const totalOperaciones = c.totalPedidos + c.totalVentas;
+    const estadoCuenta = c.portal ? (c.activo ? 'Cuenta activa' : 'Cuenta suspendida') : 'Sin cuenta de portal';
     return `
       <div class="crm-detalle-top">
         <span class="crm-avatar crm-avatar-lg" style="background:${crmColorAvatar(c.id)}">${crmIniciales(c.nombre)}</span>
         <div class="crm-detalle-nombre">
           <h3>${escapeHtml(c.nombre)}</h3>
-          <p class="crm-detalle-meta">${c.identificador ? `${escapeHtml(c.identificador)} · ` : ''}${c.activo ? 'Cuenta activa' : 'Cuenta suspendida'}</p>
+          <p class="crm-detalle-meta">${c.identificador ? `${escapeHtml(c.identificador)} · ` : ''}${estadoCuenta}</p>
         </div>
         ${crmBadgeSegmento(c.segmento)}
       </div>
@@ -22566,6 +22702,7 @@
         ${c.telefono ? `<span>${escapeHtml(c.telefono)}</span>` : ''}
         ${!c.email && !c.telefono ? '<span class="soft">Sin datos de contacto registrados.</span>' : ''}
       </div>
+      ${!c.portal ? `<button type="button" class="btn btn-secondary crm-item-invitar" id="crm-detalle-btn-invitar" style="margin-top:12px;">Invitar a activar su cuenta</button>` : ''}
       <div class="crm-detalle-stats">
         <div class="crm-stat"><span class="v">${c.totalPedidos}</span><span class="l">Pedidos</span></div>
         <div class="crm-stat"><span class="v">${c.totalVentas}</span><span class="l">Ventas</span></div>
@@ -23201,7 +23338,7 @@
         <div class="inv-compatibilidad-alta">
           <input type="text" id="pedido-detalle-linea-descripcion" maxlength="255" placeholder="Ej. 10 L aceite de girasol" autocomplete="off" />
           <input type="number" id="pedido-detalle-linea-cantidad" placeholder="Cantidad" min="0.001" step="0.001" />
-          <button type="button" class="btn-secondary" id="btn-pedido-detalle-linea-agregar">Agregar</button>
+          <button type="button" class="btn btn-secondary" id="btn-pedido-detalle-linea-agregar">Agregar</button>
         </div>
         <p class="field-error" id="pedido-detalle-linea-error" role="alert"></p>
       </div>

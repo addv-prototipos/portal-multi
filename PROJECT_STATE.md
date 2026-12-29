@@ -34960,3 +34960,215 @@ contenido no saneado.
 
 **Sin desplegar a producción, sin commitear** — pendiente de
 confirmación explícita del usuario, mismo criterio que los puntos 549-550.
+
+## Punto 552 (29 dic 2026, CERRADO) — Foco en error numérico de Inventarios + borrador automático de "Nuevo producto", desplegado a producción
+
+El usuario reportó (con captura) que el modal "Nuevo producto" de
+Inventarios mostraba "Alguno de los campos numéricos no es válido." sin
+marcar ni enfocar ningún campo. Propuesta visual (4A/5A, Artifact
+"Propuesta visual de corrección — Portal Clarvo") confirmada por el
+usuario; implementado, probado y desplegado en la misma sesión.
+
+- **Hallazgo 4 (Crítico) — foco automático en el campo real**:
+  `validarCuerpoProducto()` (`backend/server.js`) validaba costo/precio/
+  stock_minimo/stock_maximo/punto_reorden juntos con un solo mensaje
+  genérico. Ahora cada uno tiene su propio código
+  (`INV_COSTO_INVALIDO`/`INV_PRECIO_INVALIDO`/`INV_STOCK_MINIMO_INVALIDO`/
+  `INV_STOCK_MAXIMO_INVALIDO`/`INV_PUNTO_REORDEN_INVALIDO`). En
+  `frontend/admin.js`, `guardarProductoInv()` valida los 5 campos uno por
+  uno ANTES de enviar (mismo patrón ya usado en
+  `ticket-modal-monto-manual`: `setFieldError()` + `.focus()` +
+  `scrollIntoView()`), y el manejo de la respuesta del servidor mapea los
+  5 códigos nuevos al mismo tratamiento, como defensa en profundidad. Se
+  agregaron los 3 elementos `error-inv-modal-stock-minimo/maximo/
+  punto-reorden` que faltaban en `frontend/admin.html` (solo costo/precio
+  los tenían).
+- **Hallazgo 5 (mejora, no bug) — borrador automático del popup**: nuevo
+  mecanismo 100% cliente (`localStorage`, clave
+  `inv_borrador_nuevo_producto_v1_<tenant>_<usuario>`, mismo criterio de
+  namespacing que `sidebar_grupos_v1_*`) — al cerrar "Nuevo producto" sin
+  guardar (X, "Cancelar" o clic fuera) con algún campo capturado, se
+  guarda el formulario completo y se muestra el toast "Guardado como
+  borrador"; al volver a dar clic en "+ Nuevo producto", si hay un
+  borrador, un diálogo dedicado (`borrador-producto-modal-overlay`,
+  nuevo, patrón `.modal-overlay`/`.modal`/`.btn-row` ya usado en el
+  sitio) pregunta "Continuar editando" o "Descartar y empezar de nuevo"
+  antes de abrir el formulario. `abrirProductoModal()` se partió en
+  `abrirProductoModalConDatos(producto, prefill)` — `producto` (fila
+  real) sigue gobernando identidad/imagen/modo "Editar"; `prefill`
+  (borrador) solo alimenta los mismos campos de valor. Guardar con éxito
+  limpia el borrador (`cerrarProductoModal({guardado:true})`); editar un
+  producto existente nunca genera ni consulta borrador.
+
+**Concurrencia real durante la sesión**: otra sesión/agente seguía
+escribiendo en vivo sobre `backend/server.js` (feature de CRM,
+`contactosConocidos.js`, sin aprobar todavía) en el MISMO working tree —
+confirmado con `git status`/`git diff --stat` mostrando hunks nuevos
+reapareciendo después de un primer `git stash`. Se resolvió sin tocar el
+trabajo ajeno: se extrajo el diff completo de `server.js`, se identificó
+que de los 6 hunks solo 1 (el de `validarCuerpoProducto`) era propio
+(los otros 5 eran del CRM, en otros rangos de línea, nunca interleaved
+dentro del mismo hunk), se armó un patch de ese hunk solo y se aplicó al
+índice con `git apply --cached --recount` — commit `74344d2` contiene
+ÚNICAMENTE el cambio de este punto; el CRM sigue intacto y sin commitear
+en el working tree para que la otra sesión lo retome.
+
+**Pruebas**: `node --check` en ambos archivos. Jest backend completo:
+1546/1548 (2 fallos preexistentes sin relación —
+`docsEnabled.test.js` por timeout flaky ya documentado, y un test de
+`ordenes-compra.test.js` que depende de un archivo del CRM no commiteado
+de la otra sesión). Funcional real contra Docker/MySQL (tenant de prueba
+nuevo `TESTINV552` en `test-sa-de-cv`, creado y borrado al cerrar, sin
+tocar ninguna cuenta real): campo inválido → foco y mensaje correctos
+confirmados con `document.activeElement` + lectura del DOM; cerrar sin
+guardar → borrador + toast confirmados leyendo `localStorage`; reabrir →
+diálogo con ambos caminos (continuar/descartar) verificados; guardado
+válido → producto real creado en BD (confirmado por SQL directo), modal
+cierra, borrador se limpia. Hallazgo colateral sin relación con este
+punto: el tenant de prueba `test-sa-de-cv` tenía el esquema desincronizado
+(le faltaba `requiere_receta` y columnas hermanas) — corregido
+reinvocando `/internal/activar-tenant/test-sa-de-cv` (mismo gotcha ya
+documentado en `CLAUDE.md`).
+
+**Desplegado a producción (clarvo.mx)**, con permiso explícito del
+usuario: backup real de `mysql-primary` (verificado, 10 MB) → `git
+archive HEAD -- backend frontend` (excluye el CRM sin commitear) → scp →
+modo mantenimiento activado → extracción → `md5sum` idéntico local↔
+servidor en los 3 archivos tocados → rebuild + `docker service update
+--force` de `backend` y `frontend` → mantenimiento desactivado (`login`/
+`health` en 200) → confirmado en vivo que el código nuevo quedó servido
+(`grep` real de `INV_COSTO_INVALIDO`/`guardarBorradorProductoSiAplica`
+contra el `admin.js`/`server.js` de producción) → limpieza de
+contenedores huérfanos. El clasificador de auto-mode de Claude Code
+bloqueó 2 de los comandos SSH (el `rm -rf`+extracción inicial y el
+primer intento de `docker build` de frontend) por tocar filesystem de
+producción — se detuvo, se explicó al usuario y se retomó solo tras su
+autorización explícita por cada paso, sin intentar rodear el bloqueo.
+`control/` no se tocó en absoluto (el cambio no lo necesitaba).
+
+## Punto 553 (29 dic 2026, CERRADO en local, sin desplegar) — CRM incluye clientes sin portal + buscador en Registrar venta (Opción B)
+
+Usuario pidió revisar por qué CRM solo mostraba clientes con cuenta de
+portal y quería incluir también a los capturados solo al pagar
+(`nombre_cliente_manual`/`email` en `ordenes_compra`/`pedidos`, sin fila
+en `usuarios`), distinguirlos visualmente, invitarlos desde ahí, y
+cambiar el combo de "Cliente ya registrado" de Ventas por un buscador
+(nombre/correo/RFC/celular). Propuesta visual con 3 opciones de CRM
+(Artifact interactivo, mockup con buscador funcional de ejemplo);
+usuario eligió **Opción B** (segmentado Todos/Con portal/Sin portal +
+botón "Invitar" siempre visible, no solo al pasar el mouse). Ajuste
+adicional pedido a mitad de implementación: escribir en "Nombre del
+cliente" sin haber buscado antes cambia sola la pestaña a "Cliente
+nuevo" (con aviso inline), para que la próxima venta ya se pueda buscar
+por ese nombre/celular.
+
+- **Backend — `backend/utils/contactosConocidos.js` (nuevo)**: union SQL
+  de `usuarios` (perfil=cliente, `portal=1`) + contactos capturados en
+  `ordenes_compra`/`pedidos` sin fila en `usuarios` (`portal=0`),
+  deduplicados por `LOWER(email)` cuando existe o por nombre normalizado
+  cuando no (`contact_key`, documentado como aproximación, no garantía —
+  dos personas sin correo con el mismo nombre capturado se ven como un
+  solo contacto). Un captado nunca se duplica con un usuario de portal
+  que comparta correo (`NOT EXISTS` explícito). Dos variantes:
+  `sqlContactosConMetricas()` (CRM, agrega pedidos/ventas/valor/última
+  actividad) y `sqlContactosParaBuscador()` (Ventas/Pedidos, + `registros`
+  para RFC/régimen de quien sí tiene CSF). `GET /api/admin/crm/contactos`
+  y `GET /api/admin/correos-registrados` reescritos para usarlo —
+  **`correos-registrados` sigue sin `requiereFeature('crmHabilitado')`
+  a propósito**: Ventas debe seguir funcionando aunque el tenant no
+  tenga CRM activo.
+- **Backend — validación relajada en `POST /api/admin/ordenes-compra`**:
+  "Cliente ya registrado" ya no exige que el correo pertenezca a una
+  cuenta de `usuarios` — acepta cualquier correo YA conocido (usuarios O
+  ya capturado antes en ordenes_compra/pedidos), sigue rechazando un
+  correo nunca visto. Mensaje de error actualizado. Pedidos nunca tuvo
+  esta validación (ya aceptaba cualquier correo con formato válido), sin
+  cambios ahí.
+- **Frontend — Registrar venta**: `#orden-email` pasó de `<select>` a
+  `<input type="hidden">`; el combo se reemplazó por un buscador
+  (`orden-cliente-buscar` + `orden-cliente-sugerencias`, reusa las clases
+  `.orden-inventario-buscar-field`/`.orden-inventario-sugerencias` ya
+  usadas por el buscador de producto y el de "Nuevo pedido") que filtra
+  `correosRegistradosCache` por nombre/correo/RFC/celular y muestra
+  `.badge-portal` (activo/sin) por resultado. Seleccionar autocompleta
+  "Nombre del cliente" si estaba vacío. "Nombre del cliente" ganó
+  `oninput`: si no hay contacto elegido y la pestaña activa es
+  "registrado", cambia sola a "Cliente nuevo" + aviso
+  (`#orden-cliente-auto-nuevo-aviso`). `validarPasoClienteOrden()` ahora
+  exige haber ELEGIDO un contacto (objeto `ordenClienteSeleccionado`),
+  no que `email` sea no-vacío — permite seleccionar un contacto sin
+  correo (solo celular). `restaurarOrdenBorrador()` busca el contacto
+  guardado en el cache al restaurar, con fallback mínimo si no aparece.
+- **Frontend — Clientes (CRM), Opción B**: `crm-segcontrol-portal`
+  (Todos/Con portal/Sin portal con conteos) arriba del buscador
+  (ahora también filtra por celular); cada fila es un `<div
+  class="crm-split-item">` con 2 `<button>` hermanos — el toggle de
+  selección y, solo si `!c.portal`, "Invitar" siempre visible (nunca un
+  `<button>` anidado en otro, mismo criterio ya documentado en
+  `CLAUDE.md` para las tarjetas del asistente de planes). El panel de
+  detalle de un contacto sin portal agrega su propio botón "Invitar a
+  activar su cuenta"; ambos abren `abrirCrearUsuarioModal({perfil:
+  'cliente', email, telefono})` — reutiliza el modal/endpoint de
+  "Usuarios" que ya existía, **sin backend nuevo de invitación**.
+  `abrirCrearUsuarioModal()` ganó soporte para prefijar `telefono`.
+- **Hallazgo adicional del usuario, mismo punto**: los 2 botones
+  "Invitar" (fila + detalle) llevaban `class="btn-secondary ..."` SIN la
+  clase base `.btn` — `.btn-secondary` (`style.css`) solo define color/
+  fondo/borde, el padding/radio/tipografía/cursor vive en `.btn`; sin
+  ella el botón se ve como un `<button>` sin estilo del navegador (reporte
+  real del usuario con captura). Al auditar el mismo patrón en todo el
+  sitio (`grep` de `btn-secondary`/`btn-primary` sin `btn ` antes en
+  admin/portal/dashboard/tickets/login/csf/mi-cuenta/credito/control) se
+  encontraron 2 casos PREEXISTENTES más, sin relación con este punto:
+  `#btn-inv-compatibilidad-agregar` y `#btn-inv-precio-volumen-agregar`
+  (`admin.html`, feature Refaccionaria del punto 549) y
+  `#btn-pedido-detalle-linea-agregar` (`admin.js`, Pedidos). Los 5 ya
+  llevan `class="btn btn-secondary ..."` — verificado con captura real
+  que ahora se ven como el resto del sitio. Control y el portal de
+  clientes no tienen ningún caso (Control usa su propio
+  `crearBotonAccion()`, sistema de botones distinto a propósito).
+- **CSS nuevo** (`admin.css`): `.badge-portal`/`.dot-portal` (compartidas
+  entre Ventas y CRM), `.segcontrol`, `.crm-split-item-toggle`/
+  `.crm-item-invitar` (la fila dejó de ser un solo botón),
+  `.field-hint-aviso`.
+
+**Incidente de concurrencia durante la sesión (ver también el punto
+552)**: la misma sesión que resolvió el punto 552 sobrescribió
+`backend/server.js` completo (perdiendo las 3 ediciones de este punto)
+y después, por separado, también `frontend/admin.html`/`admin.js`/
+`admin.css` completos (perdiendo las 2 + todas las de CRM) — dos
+incidentes de pérdida real, no solo de comingling, detectados ambas
+veces por `git diff --stat` devolviendo 0 cuando debía haber cambios.
+Las 5 ediciones se reaplicaron desde cero sobre el estado ya committeado
+(`74344d2`) después de que el usuario confirmó con la otra sesión que
+ya había terminado. Lección reforzada (ya documentada en `CLAUDE.md`
+para "dos sesiones comparten working tree"): verificar `git diff --stat`
+del archivo propio INMEDIATAMENTE antes de dar cualquier edición por
+buena cuando hay evidencia de actividad concurrente (otro punto nuevo
+apareciendo en `PROJECT_STATE.md`/`cmem.md` sin que esta sesión lo
+escribiera) — no asumir que una `Edit` exitosa garantiza que el cambio
+sobrevive hasta el siguiente paso.
+
+**Pruebas**: unitarias Jest — `backend/test/integration/crm.test.js`
+(+1 caso, contacto sin portal con métricas), `correosRegistrados.test.js`
+(nuevo, mezcla portal/sin-portal), `ordenes-compra.test.js` (mensaje de
+error actualizado + 1 caso nuevo de correo conocido sin portal) — 81/81
+en los 3 archivos, suite completa del backend 1548/1548 sin
+regresiones. Funcionales reales: SQL real contra MySQL vía `curl` directo
+(CRM y correos-registrados con contacto con/sin portal, venta aceptada
+con correo conocido sin portal, rechazada con correo nunca visto) y
+clics reales en Chrome DevTools MCP contra el tenant `t1` (rebuild
+`--no-cache` + `--force-recreate` de `backend`/`frontend`): registrar
+venta con "Nombre del cliente" disparando el auto-switch a "Cliente
+nuevo", CRM mostrando el contacto nuevo sin portal con su valor total
+correcto, botón "Invitar" (fila y detalle) abriendo "Crear usuario"
+prefilled. Datos de prueba limpiados al cerrar (venta y password
+temporal del admin `ADMIN` del tenant `t1`, documentada abajo).
+
+**Pendiente, fuera de alcance de este punto**: la contraseña del admin
+`ADMIN` del tenant `t1` quedó en un valor de prueba conocido
+(`ClaveTestCRM123`, mismo criterio ya usado para `PAN`/tenant `panes`
+en el punto 551) — tenant de desarrollo local, sin relación con
+producción. **Sin desplegar a producción, sin commitear en el momento de
+escribir esto** — pendiente de confirmación explícita del usuario para
+cada paso, mismo criterio que los puntos 549-550-551-552.

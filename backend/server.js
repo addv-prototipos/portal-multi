@@ -202,6 +202,7 @@ const {
   eliminarImagenProducto,
 } = require('./utils/inventarioImagen');
 const { ajustarUsoDisco } = require('./utils/discoUso');
+const { sqlContactosConMetricas, sqlContactosParaBuscador } = require('./utils/contactosConocidos');
 
 const PORT = process.env.PORT || 4000;
 const MAX_FILE_SIZE_MB = Number(process.env.MAX_FILE_SIZE_MB || 5);
@@ -8571,18 +8572,23 @@ app.get(
   requireAdminAuth,
   requireAdminArea('administrador', 'ventas'),
   asyncHandler(async (req, res) => {
-    const [filas] = await pool.query(
-      `SELECT u.email AS email,
-              u.telefono AS telefono,
-              CASE WHEN r.rfc IS NOT NULL THEN r.rfc ELSE NULL END AS rfc,
-              r.regimen_fiscal AS regimen_fiscal,
-              COALESCE(r.nombre, u.nombre) AS nombre
-       FROM usuarios u
-       LEFT JOIN registros r ON r.email = u.email AND r.eliminado_en IS NULL
-       WHERE u.perfil = 'cliente'
-       ORDER BY u.email ASC`
-    );
-    res.json({ correos: filas });
+    // Punto en curso: antes solo clientes con cuenta de portal (`usuarios`)
+    // — ahora también entran los capturados nada más al pagar, sin cuenta
+    // (ver contactosConocidos.js). Un contacto capturado nunca trae
+    // `rfc`/`regimen_fiscal` (nadie subió su CSF) y su `id` ya no es un
+    // correo sino el `contact_key` del util — el buscador del frontend
+    // filtra client-side sobre este arreglo completo, igual que antes.
+    const [filas] = await pool.query(sqlContactosParaBuscador());
+    const contactos = filas.map((f) => ({
+      id: f.id,
+      email: f.email,
+      telefono: f.telefono,
+      rfc: f.rfc,
+      regimen_fiscal: f.regimen_fiscal,
+      nombre: f.nombre_mostrar,
+      portal: Boolean(f.portal),
+    }));
+    res.json({ correos: contactos });
   })
 );
 
@@ -8866,22 +8872,27 @@ app.post(
       // cualquier exigencia — la orden solo necesita un correo válido (ver
       // ordenes_compra en db.js, no guarda RFC/nombre, así que no hay
       // ningún otro dato que depender de una cuenta existente). "Cliente ya
-      // registrado" exige que el correo pertenezca a una cuenta real del
-      // portal (perfil 'cliente' en `usuarios`) — ya NO exige constancia de
-      // situación fiscal subida (decisión del usuario, punto 377: el
-      // desplegable ahora ofrece cualquier cliente del portal, con o sin
-      // CSF, así que la validación del servidor tiene que coincidir con lo
-      // que el desplegable realmente ofrece). Se revalida aquí del lado del
-      // servidor por si acaso (nunca se confía solo en lo que mande el
-      // navegador).
+      // registrado" ahora exige que el correo pertenezca a un CONTACTO
+      // CONOCIDO — cuenta real del portal (perfil 'cliente' en `usuarios`)
+      // O un contacto capturado antes sin cuenta (`ordenes_compra`/
+      // `pedidos`, ver contactosConocidos.js) — el buscador del frontend ya
+      // solo ofrece ambos tipos, nunca un correo tecleado a mano; esto
+      // revalida del lado del servidor por si acaso (nunca se confía solo
+      // en lo que mande el navegador). Ya NO exige constancia de situación
+      // fiscal subida (decisión del usuario, punto 377).
       if (!body.es_cliente_nuevo) {
-        const [usuariosCoincidentes] = await pool.query(
-          "SELECT rfc FROM usuarios WHERE email = ? AND perfil = 'cliente' LIMIT 1",
-          [email]
+        const [coincidencias] = await pool.query(
+          `SELECT 1 AS encontrado FROM usuarios WHERE email = ? AND perfil = 'cliente'
+           UNION ALL
+           SELECT 1 FROM ordenes_compra WHERE email = ? AND eliminado_en IS NULL
+           UNION ALL
+           SELECT 1 FROM pedidos WHERE email = ? AND eliminado_en IS NULL
+           LIMIT 1`,
+          [email, email, email]
         );
-        if (usuariosCoincidentes.length === 0) {
+        if (coincidencias.length === 0) {
           return res.status(400).json({
-            error: 'Ese correo no corresponde a ningún cliente registrado en el portal.',
+            error: 'Ese correo no corresponde a ningún cliente conocido — si es nuevo, usa "Cliente nuevo".',
           });
         }
       }
@@ -10871,6 +10882,12 @@ function filaCrmContactoPublica(row) {
     nombre: row.nombre || row.email || 'Cliente sin nombre registrado',
     email: row.email,
     telefono: row.telefono,
+    // Punto en curso: antes TODO contacto de este listado tenía cuenta de
+    // portal (la fuente era solo `usuarios`) — ahora también entran los
+    // capturados nada más al pagar, sin cuenta (ver contactosConocidos.js).
+    // `portal=false` es quien habilita el botón "Invitar" del lado del
+    // frontend.
+    portal: Boolean(row.portal),
     creadoEn: row.creado_en,
     activo,
     totalPedidos,
@@ -10894,31 +10911,7 @@ app.get(
   requireAdminAuth,
   requireAdminArea('administrador', 'ventas'),
   asyncHandler(async (req, res) => {
-    const [filas] = await pool.query(
-      `SELECT
-          u.id, u.rfc, u.nombre, u.email, u.telefono, u.creado_en, u.activo,
-          COALESCE(ped.total_pedidos, 0) AS total_pedidos,
-          ped.ultima_actividad_pedido,
-          COALESCE(vt.total_ventas, 0) AS total_ventas,
-          COALESCE(vt.valor_total, 0) AS valor_total,
-          vt.ultima_venta
-        FROM usuarios u
-        LEFT JOIN (
-          SELECT LOWER(email) AS email_norm, COUNT(*) AS total_pedidos, MAX(estado_actualizado_en) AS ultima_actividad_pedido
-            FROM pedidos
-           WHERE eliminado_en IS NULL AND email IS NOT NULL
-           GROUP BY LOWER(email)
-        ) ped ON ped.email_norm = LOWER(u.email)
-        LEFT JOIN (
-          SELECT LOWER(email) AS email_norm, COUNT(*) AS total_ventas, SUM(total) AS valor_total, MAX(fecha_compra) AS ultima_venta
-            FROM ordenes_compra
-           WHERE eliminado_en IS NULL AND email IS NOT NULL
-           GROUP BY LOWER(email)
-        ) vt ON vt.email_norm = LOWER(u.email)
-       WHERE u.perfil = 'cliente'
-       ORDER BY COALESCE(u.nombre, u.email, u.rfc) ASC
-       LIMIT 1000`
-    );
+    const [filas] = await pool.query(sqlContactosConMetricas());
     res.json({ contactos: filas.map(filaCrmContactoPublica) });
   })
 );

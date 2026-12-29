@@ -334,13 +334,14 @@ describe('Admin: Ventas (ordenes_compra) — correo opcional + reenviar/asignar'
       expect(res.body.error).toMatch(/correo/i);
     });
 
-    test('correo sin cuenta de cliente en el portal (no nuevo) responde 400', async () => {
-      // Punto 377: "cliente ya registrado" ya NO exige constancia de
-      // situación fiscal subida, exige una cuenta real en `usuarios` con
-      // perfil 'cliente' — el desplegable del frontend ahora lista
-      // cualquier cliente del portal, con o sin CSF.
+    test('correo que no corresponde a ningún contacto conocido (no nuevo) responde 400', async () => {
+      // Punto en curso: "cliente ya registrado" ya NO exige una cuenta real
+      // en `usuarios` — el buscador del frontend también ofrece contactos
+      // capturados antes sin cuenta (ver contactosConocidos.js), así que el
+      // candado del servidor acepta cualquier correo YA conocido (en
+      // `usuarios`, `ordenes_compra` o `pedidos`), nunca uno inventado.
       const { usuario, password } = mockUsuarioAdministrativo('administrador');
-      pool.query.mockResolvedValueOnce([[]]); // usuarios -> sin coincidencia
+      pool.query.mockResolvedValueOnce([[]]); // UNION de las 3 fuentes -> sin coincidencia
 
       const res = await request(app)
         .post('/api/admin/ordenes-compra')
@@ -348,7 +349,32 @@ describe('Admin: Ventas (ordenes_compra) — correo opcional + reenviar/asignar'
         .send({ concepto: '1 x Producto ($10.00 c/u)', cantidad: 10, email: 'sin-cuenta@ejemplo.com' });
 
       expect(res.status).toBe(400);
-      expect(res.body.error).toMatch(/no corresponde a ningún cliente registrado/i);
+      expect(res.body.error).toMatch(/no corresponde a ningún cliente conocido/i);
+    });
+
+    test('correo de un contacto capturado antes (sin cuenta de portal, no nuevo) responde 201', async () => {
+      // Enruta por contenido del SQL en vez de una secuencia fija de
+      // mockResolvedValueOnce: este flujo dispara getConfiguracionGlobal()
+      // más de una vez (config de venta + plantilla de correo) y el envío
+      // de confirmación es fire-and-forget (no se espera, puede intercalar
+      // su propia consulta SMTP) — una lista posicional se desalinea con
+      // cualquier llamada extra que no sea el candado real que se prueba
+      // aquí (el UNION de contactosConocidos).
+      const { usuario, password } = mockUsuarioAdministrativo('administrador');
+      pool.query.mockImplementation((sql) => {
+        const s = String(sql);
+        if (s.includes('AS encontrado')) return Promise.resolve([[{ encontrado: 1 }]]); // UNION -> sí aparece en ordenes_compra/pedidos
+        if (s.includes('INSERT INTO ordenes_compra')) return Promise.resolve([{ insertId: 13, affectedRows: 1 }]);
+        if (s.includes('UPDATE ordenes_compra SET numero_compra')) return Promise.resolve([{ affectedRows: 1 }]);
+        return Promise.resolve([[]]); // configuracion/SMTP/notificación -> sin cuenta de portal, nada que notificar
+      });
+
+      const res = await request(app)
+        .post('/api/admin/ordenes-compra')
+        .auth(usuario, password)
+        .send({ concepto: '1 x Producto ($10.00 c/u)', cantidad: 10, email: 'conocido-sin-portal@ejemplo.com' });
+
+      expect(res.status).toBe(201);
     });
 
     test('Cuentas por cobrar (punto 138): venta pendiente con vencimiento futuro — 201', async () => {
