@@ -223,6 +223,38 @@ usado en todo este repo hasta hoy) cuenta como prueba de
 
 ## Gotchas operativos recurrentes (leer antes de tocar Docker/nginx/CSP/tests)
 
+- **`showToast()`/`contenedorAvisoActivo()` (punto 551, 29 dic 2026,
+  auditoría UX/UI): un `.modal` cuyo contenido interno es una FILA flex
+  (sidebar + panel — Configuraciones, Centro de conocimiento) rompe el
+  aviso si se le hace `prepend()` directo** — sin ancho definido, se
+  estira a toda la altura de la fila y tapa casi todo el modal.
+  Confirmado real en los 2 únicos modales anchos de 2 paneles del sitio.
+  Fix ya aplicado: cada uno trae su propio
+  `<div class="config-modal-main-toast"></div>` (columna de contenido,
+  entre el header y el body) y `contenedorAvisoActivo()` lo busca
+  primero antes de caer al `.modal` completo. Cualquier modal NUEVO con
+  este mismo patrón de 2 paneles (sidebar+contenido) debe traer el mismo
+  slot desde el día uno, nunca asumir que `prepend()` al `.modal` basta
+  solo porque funciona en el resto del sitio (que son todos de una sola
+  columna).
+- **`.modal` (style.css) ya trae `max-height:calc(100vh - 40px);
+  overflow-y:auto` desde el punto 551** — antes, cualquier modal que NO
+  tuviera su propia clase de alto (el patrón ya usado por Gastos/
+  Producto/Orden/Ticket/Pedido) podía perder el título y los botones
+  fuera de pantalla sin ningún scroll, con contenido simplemente lo
+  bastante largo (confirmado con prueba de estrés en "Cambiar giro de
+  negocio", nunca con datos reales de un tenant chico). Ya no hace falta
+  agregar esa regla a mano a un modal nuevo — se hereda de la base.
+- **La burbuja "Solicitar aclaraciones" (`.aclaraciones-burbuja`) tiene 2
+  anchos propios, no uno — cualquier reserva de espacio alrededor debe
+  cubrir AMBOS** (punto 551): píldora completa (texto+ícono, ~198px +
+  22px de margen) entre 481-900px, círculo compacto solo-ícono (~46px +
+  16px) en &le;480px (su propio `@media (max-width:480px)` la colapsa).
+  `.app-footer` ya reserva los 2 anchos correctos bajo 900px — el primer
+  intento de esa sesión calibró un solo valor pensado solo para el
+  círculo compacto y seguía fallando en tablet (768px) hasta corregirlo.
+  Cualquier elemento nuevo que deba evitar la esquina de esta burbuja
+  tiene que repetir el mismo criterio de 2 tramos, nunca uno solo.
 - **`getAuthHeader()` regresa un STRING ("Bearer xxx"), nunca un objeto —
   pasarlo directo o con spread como `headers` rompe el fetch EN SILENCIO**
   (punto 550, giro "materiaprima", 28-29 dic 2026, encontrado solo con

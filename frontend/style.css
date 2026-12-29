@@ -929,6 +929,15 @@ a.btn {
   max-width: 380px;
   width: 100%;
   box-shadow: var(--shadow-card);
+  /* Red de seguridad global: sin esto, un modal con contenido más alto
+     que el viewport (texto largo, catálogo grande a archivar, etc.)
+     saca el título y los botones de pantalla sin ningún scroll posible
+     — confirmado real en "Cambiar giro de negocio" con una prueba de
+     estrés. Los modales "anchos" (Gastos, Producto, Orden, Ticket,
+     Pedido) ya traían este mismo patrón en su propia clase; con esto
+     se hereda a los que solo usan `.modal` a secas. */
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
 }
 
 /* Insignia circular de aviso, para modales informativos (ej. "sin
@@ -1044,6 +1053,23 @@ a.btn {
   margin: 0;
   font-size: 12px;
   color: var(--color-ink-soft);
+}
+/* Bajo 900px, la burbuja flotante "Solicitar aclaraciones" (fixed,
+   esquina inferior derecha) vive en la misma franja que este aviso —
+   confirmado real: su última línea quedaba parcialmente tapada en
+   mobile y tablet. Columna de texto más angosta (nunca invade la
+   esquina de la burbuja), sin tocar la burbuja ni el resto del layout.
+   Dos anchos de reserva porque la burbuja tiene 2 tamaños propios (ver
+   .aclaraciones-burbuja arriba): la píldora completa (texto+ícono,
+   22px right + ~198px ancho) entre 481-900px, y el círculo compacto
+   (solo ícono, 16px right + 46px ancho) en <=480px — reservar el ancho
+   de la píldora en todo el rango habría desperdiciado espacio de sobra
+   en el móvil más angosto, donde la burbuja ya es mucho más chica. */
+@media (max-width: 900px) {
+  .app-footer { padding-left: 20px; padding-right: 236px; }
+}
+@media (max-width: 480px) {
+  .app-footer { padding-right: 78px; }
 }
 
 @media (max-width: 380px) {

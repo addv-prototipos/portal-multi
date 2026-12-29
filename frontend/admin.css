@@ -2307,6 +2307,22 @@
   cursor: pointer;
   padding: 4px;
 }
+/* Slot dedicado del aviso (showToast) dentro de Configuraciones/Centro de
+   conocimiento — `.config-modal`/`.conocimiento-modal` son filas (sidebar +
+   panel); insertar el aviso ahí lo estira a toda la altura de la fila.
+   `contenedorAvisoActivo()` (admin.js) prepend-ea el aviso AQUÍ en su
+   lugar: columna propia, a todo el ancho del panel, sin tocar el sidebar.
+   Vacío no ocupa espacio (ver :empty). */
+.config-modal-main-toast {
+  flex-shrink: 0;
+  padding: 0 20px;
+}
+.config-modal-main-toast:empty {
+  padding: 0;
+}
+.config-modal-main-toast .toast {
+  margin: 14px 0 0;
+}
 .config-modal-main-body {
   flex: 1;
   min-height: 0;

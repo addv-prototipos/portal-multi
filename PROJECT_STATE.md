@@ -34875,3 +34875,88 @@ en `innerHTML`.
 
 **Sin desplegar a producción, sin commitear** — mismo criterio que el
 punto 549, pendiente de confirmación explícita del usuario.
+
+## Punto 551
+
+**Auditoría UX/UI (portal cliente + /admin) y 3 correcciones elegidas por
+el usuario (1A, 2A, 3A), 29 dic 2026.** Auditoría real contra el stack
+local (Chrome DevTools MCP, 3+ anchos de viewport: 375, 768, 899/901,
+1440), entregada primero como Web Artifact (inventario de ~49 modales/
+overlays de ambas superficies + hallazgos con captura real + 3 propuestas
+de solución por hallazgo), después como un segundo Artifact de propuesta
+visual antes/después (3 opciones A/B/C por hallazgo, mayoría con captura
+real de CSS inyectado en vivo, 2 esquemáticas rotuladas como tal). El
+usuario eligió 1A, 2A y 3A; las 3 implementadas, verificadas en vivo (no
+solo visualmente, con medición real de `getClientRects()`/`getBoundingClientRect()`)
+y desplegadas al stack local (rebuild + `--force-recreate` de
+`frontend`). Nada de `/control`, `backend/` ni `control/` se tocó — fuera
+de alcance a propósito.
+
+- **Hallazgo 1 (Bloqueador) — el toast rompe el layout de los modales
+  anchos**: `contenedorAvisoActivo()` (`frontend/admin.js`) devolvía
+  `.modal-overlay:not([hidden]) .modal` sin distinguir que, para
+  Configuraciones y Centro de conocimiento, ese `.modal` es una FILA
+  (`display:flex; flex-direction:row`, sidebar + panel) — `prepend()`
+  ahí estiraba el aviso a toda la altura de la fila. Fix elegido (1A,
+  slot dedicado): nuevo `<div class="config-modal-main-toast"></div>`
+  como hermano entre `.config-modal-main-header` y `.config-modal-main-body`
+  en AMBOS modales (`frontend/admin.html`); `contenedorAvisoActivo()`
+  ahora busca ese slot dentro del modal activo y lo devuelve si existe,
+  antes de caer al `.modal` completo (`frontend/admin.js`). CSS nuevo en
+  `frontend/admin.css` (`.config-modal-main-toast`, con `:empty` para no
+  ocupar espacio cuando no hay aviso activo). Verificado real: guardar
+  "Marca e identidad visual" con la cuenta raíz del tenant `panes`,
+  mobile 375px y desktop 1440px — el aviso aparece como franja completa
+  bajo el encabezado del panel, sidebar y formulario intactos.
+- **Hallazgo 2 (Crítico) — `.modal` base sin tope de alto**: `.modal`
+  (`frontend/style.css`) no tenía `max-height`/`overflow-y` — con
+  contenido más alto que el viewport (confirmado con prueba de estrés,
+  15 filas sintéticas en el paso de impacto de "Cambiar giro de
+  negocio"), el título quedaba 23px arriba del viewport, inalcanzable,
+  sin scroll. Fix elegido (2A, red de seguridad global): se agregó
+  `max-height: calc(100vh - 40px); overflow-y: auto;` directamente a la
+  clase base `.modal` — mismo patrón que ya usaban con éxito los
+  modales anchos (Gastos, Producto, Orden, Ticket, Pedido), ahora
+  heredado por los ~30 modales que antes no tenían ningún tope. Verificado
+  real con la MISMA prueba de estrés que encontró el bug: el modal ahora
+  mide 628px (dentro del límite), título y botones Cancelar/Continuar
+  siempre visibles, con scroll interno para la lista larga.
+- **Hallazgo 3 (Importante) — el botón "Solicitar aclaraciones" tapaba
+  el aviso legal en CSF**: el botón flotante (`.aclaraciones-burbuja`,
+  `position:fixed`, esquina inferior derecha) se sobreponía a la última
+  línea de "Tus archivos se almacenan de forma segura&hellip;" en mobile
+  (375px) y tablet (768px) — confirmado con medición real de línea de
+  texto (`Range.getClientRects()`), no solo por el cuadro contenedor.
+  Fix elegido (3A, columna de texto angosta): `padding-right` en
+  `.app-footer` bajo 900px, reservando el ancho exacto del botón en su
+  estado actual a ese ancho — **con 2 tramos, no uno solo**: 236px entre
+  481-900px (el botón ahí es la píldora completa, texto+ícono, ~198px +
+  22px de margen derecho) y 78px en &le;480px (donde el propio CSS del
+  botón ya lo colapsa a círculo compacto solo-ícono, ~46px). El primer
+  intento de esta sesión reservó un solo valor (86px, calibrado solo
+  para el círculo compacto) y seguía fallando en 768px — se corrigió
+  antes de dar el hallazgo por cerrado. Verificado real en 375px y
+  768px: el texto nunca vuelve a cruzar la esquina del botón; 1440px
+  sin cambios (el `padding-right` extra no aplica ahí).
+
+**Pruebas funcionales**: Chrome DevTools MCP contra Docker+MySQL reales
+del stack local (`docker compose up -d`, tenant `panes`), con cuentas de
+prueba creadas y borradas dentro de la misma sesión (cliente
+`XAXX010101000`, contraseña temporal conocida en la cuenta raíz real
+`PAN` del tenant — password_hash restablecido a ese mismo valor de
+prueba conocido al cerrar, nunca dejado en blanco). `node --check` limpio
+en `admin.js`; balance de llaves verificado en `style.css`/`admin.css`.
+Sin pruebas unitarias Jest nuevas — los 4 archivos tocados son estáticos
+de frontend (HTML/CSS/JS vanilla sin build step), no cubiertos por la
+suite de `backend/`/`control/`; ningún spec de `e2e/tests/` referencia
+las estructuras tocadas (`config-modal-main`, `aclaraciones-burbuja`,
+`app-footer`, `cambio-giro-modal`).
+
+**Revisión de ciberseguridad**: los 4 cambios son puramente de
+presentación (CSS + reordenamiento de nodos DOM ya existentes); ningún
+dato nuevo cruza el límite cliente/servidor, ninguna superficie de
+`requiereFeature()`/autenticación tocada, cero `innerHTML` nuevo con
+contenido no saneado.
+
+**Sin desplegar a producción, sin commitear** — pendiente de
+confirmación explícita del usuario, mismo criterio que los puntos 549-550.

@@ -2172,7 +2172,16 @@
   // sidebar visible > <main> > body.
   function contenedorAvisoActivo() {
     const modal = document.querySelector('.modal-overlay:not([hidden]) .modal');
-    if (modal) return modal;
+    if (modal) {
+      // Configuraciones y Centro de conocimiento son modales ANCHOS: por
+      // dentro, `.modal` es una fila (sidebar + panel), no una columna —
+      // prepend() ahí estira el aviso a toda la altura de la fila en vez
+      // de mostrarlo como una franja. Cada uno trae su propio slot
+      // dedicado (columna, dentro del panel de contenido) para evitarlo.
+      const slot = modal.querySelector('.config-modal-main-toast');
+      if (slot) return slot;
+      return modal;
+    }
     const vista = document.querySelector('main [id^="vista-"]:not([hidden])');
     if (vista) return vista;
     return document.querySelector('main') || document.body;
