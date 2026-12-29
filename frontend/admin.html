@@ -5689,6 +5689,20 @@
     </div>
   </div>
 
+  <!-- Punto 552: borrador de "Nuevo producto" — aparece al volver a abrir
+       el popup si quedó algo sin guardar la vez anterior (ver
+       guardarBorradorProductoActual()/leerBorradorProducto() en admin.js). -->
+  <div class="modal-overlay" id="borrador-producto-modal-overlay" hidden>
+    <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="borrador-producto-modal-title">
+      <h2 id="borrador-producto-modal-title">Tienes un borrador sin terminar</h2>
+      <p id="borrador-producto-modal-mensaje">Dejaste un producto a medias la última vez. ¿Qué quieres hacer?</p>
+      <div class="btn-row">
+        <button type="button" class="btn btn-secondary" id="btn-borrador-producto-descartar">Descartar y empezar de nuevo</button>
+        <button type="button" class="btn btn-primary" id="btn-borrador-producto-continuar">Continuar editando</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Propuesta B8 (elegida, generaliza B5): catálogo con 2 pestañas de
        upscale comprable (disco/usuarios, cobro recurrente real vía
        Subscription Item de Stripe, ver tenantUpscaleCompra.js) + D1
@@ -7056,14 +7070,17 @@
           <div class="field inv-campo-colapsable" id="inv-modal-stock-minimo-field">
             <label for="inv-modal-stock-minimo">Stock mínimo<button type="button" class="campo-ayuda" data-campo="stock_minimo" aria-label="Ver ayuda de Stock mínimo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Ayuda</button></label>
             <input type="text" inputmode="decimal" id="inv-modal-stock-minimo" placeholder="Opcional" autocomplete="off" />
+            <p class="field-error" id="error-inv-modal-stock-minimo" role="alert"></p>
           </div>
           <div class="field inv-campo-colapsable" id="inv-modal-stock-maximo-field">
             <label for="inv-modal-stock-maximo">Stock máximo<button type="button" class="campo-ayuda" data-campo="stock_maximo" aria-label="Ver ayuda de Stock máximo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Ayuda</button></label>
             <input type="text" inputmode="decimal" id="inv-modal-stock-maximo" placeholder="Opcional" autocomplete="off" />
+            <p class="field-error" id="error-inv-modal-stock-maximo" role="alert"></p>
           </div>
           <div class="field inv-campo-colapsable" id="inv-modal-punto-reorden-field">
             <label for="inv-modal-punto-reorden">Punto de reorden<button type="button" class="campo-ayuda" data-campo="punto_reorden" aria-label="Ver ayuda de Punto de reorden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Ayuda</button></label>
             <input type="text" inputmode="decimal" id="inv-modal-punto-reorden" placeholder="Opcional" autocomplete="off" />
+            <p class="field-error" id="error-inv-modal-punto-reorden" role="alert"></p>
           </div>
           <div class="field inv-campo-colapsable" id="inv-modal-fecha-expiracion-field">
             <label for="inv-modal-fecha-expiracion">Fecha de expiración <span class="field-mark optional">(opcional)</span></label>

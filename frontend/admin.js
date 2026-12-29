@@ -1234,6 +1234,10 @@
     errorInvModalImagen: document.getElementById('error-inv-modal-imagen'),
     productoGuardadoOverlay: document.getElementById('producto-guardado-overlay'),
     productoGuardadoTexto: document.getElementById('producto-guardado-texto'),
+    borradorProductoModalOverlay: document.getElementById('borrador-producto-modal-overlay'),
+    borradorProductoModalMensaje: document.getElementById('borrador-producto-modal-mensaje'),
+    btnBorradorProductoDescartar: document.getElementById('btn-borrador-producto-descartar'),
+    btnBorradorProductoContinuar: document.getElementById('btn-borrador-producto-continuar'),
     invModalCategoria: document.getElementById('inv-modal-categoria'),
     btnInvCategoriasToggle: document.getElementById('btn-inv-categorias-toggle'),
     invCategoriasPanel: document.getElementById('inv-categorias-panel'),
@@ -25346,8 +25350,121 @@
     els.btnInvCompatibilidadAgregar.addEventListener('click', agregarCompatibilidadVehiculo);
   }
 
+  // ---------- Punto 552: borrador local de "Nuevo producto" ----------
+  // Solo aplica al dar de ALTA (producto === null) — editar un producto
+  // ya existente nunca genera ni consulta un borrador. Vive 100% en el
+  // cliente (localStorage), el popup no tiene URL propia ni backend que
+  // lo respalde — igual que sidebar_grupos_v1_*, se namespacea por
+  // tenant + usuario para que dos cuentas/tenants en el mismo navegador
+  // nunca se crucen el borrador del otro.
+  function claveBorradorProducto() {
+    return `inv_borrador_nuevo_producto_v1_${TENANT_SLUG || 'base'}_${usuarioSesionActual || ''}`;
+  }
+  function leerBorradorProducto() {
+    try {
+      const crudo = localStorage.getItem(claveBorradorProducto());
+      return crudo ? JSON.parse(crudo) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+  function borrarBorradorProducto() {
+    try {
+      localStorage.removeItem(claveBorradorProducto());
+    } catch (_) {
+      /* localStorage no disponible (modo privado estricto) — no bloquea nada */
+    }
+  }
+  function capturarDatosFormularioProducto() {
+    return {
+      tipo: inventarioModalTipoSeleccionado,
+      nombre: els.invModalNombre.value.trim(),
+      sku: els.invModalSku.value.trim(),
+      codigo_barras: els.invModalCodigoBarras.value.trim() || null,
+      categoria_id: els.invModalCategoria.value || null,
+      unidad_id: els.invModalUnidad.value || null,
+      moneda: els.invModalMoneda.value,
+      costo: els.invModalCosto.value.trim() || null,
+      precio: els.invModalPrecio.value.trim() || null,
+      stock_minimo: els.invModalStockMinimo.value.trim() || null,
+      stock_maximo: els.invModalStockMaximo.value.trim() || null,
+      punto_reorden: els.invModalPuntoReorden.value.trim() || null,
+      fecha_expiracion: els.invModalFechaExpiracion.value || null,
+      requiere_receta: inventarioModalRequiereRecetaValor,
+      vendido_por_peso: inventarioModalVendidoPorPesoValor,
+      estado: els.invModalEstado.value,
+      proveedor_principal: els.invModalProveedor.value.trim() || null,
+      marca: els.invModalMarca.value.trim() || null,
+      usa_lotes: inventarioModalUsaLotesValor,
+      cantidad_minima_pedido: els.invModalCantidadMinimaPedido ? els.invModalCantidadMinimaPedido.value.trim() || null : null,
+      notas: els.invModalNotas.value.trim() || null,
+    };
+  }
+  function borradorTieneContenido(datos) {
+    const CAMPOS_RELEVANTES = ['nombre', 'sku', 'codigo_barras', 'costo', 'precio', 'stock_minimo', 'stock_maximo', 'punto_reorden', 'proveedor_principal', 'marca', 'notas'];
+    return CAMPOS_RELEVANTES.some((campo) => Boolean(datos[campo]));
+  }
+  function guardarBorradorProductoSiAplica() {
+    // Solo mientras se está dando de ALTA (nunca editando un producto
+    // real ya existente) y solo si quedó algo capturado — un popup
+    // abierto y cerrado en blanco no necesita dejar rastro.
+    if (inventarioModalEditando) return false;
+    const datos = capturarDatosFormularioProducto();
+    if (!borradorTieneContenido(datos)) {
+      borrarBorradorProducto();
+      return false;
+    }
+    try {
+      localStorage.setItem(claveBorradorProducto(), JSON.stringify(datos));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   function abrirProductoModal(producto) {
+    if (!producto) {
+      const borrador = leerBorradorProducto();
+      if (borrador) {
+        mostrarDialogoBorradorProducto(borrador);
+        return;
+      }
+    }
+    abrirProductoModalConDatos(producto || null, null);
+  }
+
+  function mostrarDialogoBorradorProducto(borrador) {
+    els.borradorProductoModalMensaje.textContent = borrador.nombre
+      ? `Dejaste "${borrador.nombre}" a medias la última vez. ¿Qué quieres hacer?`
+      : 'Dejaste un producto a medias la última vez. ¿Qué quieres hacer?';
+    els.borradorProductoModalOverlay.hidden = false;
+    if (els.btnBorradorProductoContinuar) els.btnBorradorProductoContinuar.focus();
+  }
+  function cerrarDialogoBorradorProducto() {
+    els.borradorProductoModalOverlay.hidden = true;
+  }
+  if (els.btnBorradorProductoContinuar) {
+    els.btnBorradorProductoContinuar.addEventListener('click', () => {
+      const borrador = leerBorradorProducto();
+      cerrarDialogoBorradorProducto();
+      abrirProductoModalConDatos(null, borrador);
+    });
+  }
+  if (els.btnBorradorProductoDescartar) {
+    els.btnBorradorProductoDescartar.addEventListener('click', () => {
+      borrarBorradorProducto();
+      cerrarDialogoBorradorProducto();
+      abrirProductoModalConDatos(null, null);
+    });
+  }
+
+  // `producto` = fila real ya existente (editar). `prefill` = borrador
+  // local sin guardar (mismas claves que `producto`, nunca tiene `id`
+  // real) — ambos alimentan los mismos campos; solo `producto` activa
+  // el modo "Editar producto" e imagen asociada.
+  function abrirProductoModalConDatos(producto, prefill) {
     inventarioModalEditando = producto || null;
+    const datos = producto || prefill || null;
     // Punto 186: solo se fija el tipo al DAR DE ALTA (producto === null)
     // — editar un producto físico que ya existiera de antes (archivado)
     // sigue mostrando su tipo real, el backend ya cierra por su cuenta el
@@ -25357,18 +25474,18 @@
     els.btnInvModalGuardarLabel.textContent = producto ? 'Guardar cambios' : 'Guardar';
     aplicarTooltipsCampoAyuda(els.invProductoModalOverlay);
 
-    setInvModalTipo(producto ? producto.tipo : (tipoFijoServicio ? 'servicio' : 'producto'));
+    setInvModalTipo(datos ? datos.tipo : (tipoFijoServicio ? 'servicio' : 'producto'));
     if (els.btnInvTipoProducto) els.btnInvTipoProducto.disabled = tipoFijoServicio;
     if (els.invModalTipoFijoHint) els.invModalTipoFijoHint.hidden = !tipoFijoServicio;
     if (els.invModalTipoHint) els.invModalTipoHint.hidden = tipoFijoServicio;
-    els.invModalNombre.value = producto ? producto.nombre : '';
-    els.invModalSku.value = producto ? producto.sku : '';
-    els.invModalCodigoBarras.value = producto ? producto.codigo_barras || '' : '';
+    els.invModalNombre.value = datos ? datos.nombre || '' : '';
+    els.invModalSku.value = datos ? datos.sku || '' : '';
+    els.invModalCodigoBarras.value = datos ? datos.codigo_barras || '' : '';
     poblarSelectsCategoriaInventario();
-    els.invModalCategoria.value = producto && producto.categoria_id ? String(producto.categoria_id) : '';
+    els.invModalCategoria.value = datos && datos.categoria_id ? String(datos.categoria_id) : '';
     if (unidadesInventarioActuales.length === 0) cargarUnidadesInventario();
-    els.invModalUnidad.value = producto
-      ? String(producto.unidad_id)
+    els.invModalUnidad.value = datos && datos.unidad_id
+      ? String(datos.unidad_id)
       : els.invModalUnidad.options[0]
         ? els.invModalUnidad.options[0].value
         : '';
@@ -25376,23 +25493,23 @@
     // defecto — al editar un servicio existente el value real puede ser
     // otro (ej. "Paquete" en vez de "Hora"), hay que refrescarlo.
     if (inventarioModalTipoSeleccionado === 'servicio') actualizarHintUnidadServicio();
-    els.invModalMoneda.value = producto ? producto.moneda || 'MXN' : 'MXN';
-    els.invModalCosto.value = producto && producto.costo !== null ? String(producto.costo) : '';
-    els.invModalPrecio.value = producto && producto.precio !== null ? String(producto.precio) : '';
-    els.invModalStockMinimo.value = producto && producto.stock_minimo !== null ? String(producto.stock_minimo) : '';
-    els.invModalStockMaximo.value = producto && producto.stock_maximo !== null ? String(producto.stock_maximo) : '';
-    els.invModalPuntoReorden.value = producto && producto.punto_reorden !== null ? String(producto.punto_reorden) : '';
-    els.invModalFechaExpiracion.value = producto && producto.fecha_expiracion ? producto.fecha_expiracion : '';
-    aplicarRequiereRecetaValor(producto ? Boolean(producto.requiere_receta) : null);
-    aplicarVendidoPorPesoValor(producto ? Boolean(producto.vendido_por_peso) : null);
-    els.invModalEstado.value = producto ? producto.estado : 'activo';
-    els.invModalProveedor.value = producto ? producto.proveedor_principal || '' : '';
-    els.invModalMarca.value = producto ? producto.marca || '' : '';
+    els.invModalMoneda.value = datos ? datos.moneda || 'MXN' : 'MXN';
+    els.invModalCosto.value = datos && datos.costo !== null && datos.costo !== undefined ? String(datos.costo) : '';
+    els.invModalPrecio.value = datos && datos.precio !== null && datos.precio !== undefined ? String(datos.precio) : '';
+    els.invModalStockMinimo.value = datos && datos.stock_minimo !== null && datos.stock_minimo !== undefined ? String(datos.stock_minimo) : '';
+    els.invModalStockMaximo.value = datos && datos.stock_maximo !== null && datos.stock_maximo !== undefined ? String(datos.stock_maximo) : '';
+    els.invModalPuntoReorden.value = datos && datos.punto_reorden !== null && datos.punto_reorden !== undefined ? String(datos.punto_reorden) : '';
+    els.invModalFechaExpiracion.value = datos && datos.fecha_expiracion ? datos.fecha_expiracion : '';
+    aplicarRequiereRecetaValor(datos ? Boolean(datos.requiere_receta) : null);
+    aplicarVendidoPorPesoValor(datos ? Boolean(datos.vendido_por_peso) : null);
+    els.invModalEstado.value = datos ? datos.estado || 'activo' : 'activo';
+    els.invModalProveedor.value = datos ? datos.proveedor_principal || '' : '';
+    els.invModalMarca.value = datos ? datos.marca || '' : '';
     inventarioModalProductoIdActual = producto ? producto.id : null;
     aplicarVisibilidadCompatibilidadVehicular();
-    aplicarUsaLotesValor(producto ? Boolean(producto.usa_lotes) : null);
+    aplicarUsaLotesValor(datos ? Boolean(datos.usa_lotes) : null);
     if (els.invModalCantidadMinimaPedido) {
-      els.invModalCantidadMinimaPedido.value = producto && producto.cantidad_minima_pedido !== null ? String(producto.cantidad_minima_pedido) : '';
+      els.invModalCantidadMinimaPedido.value = datos && datos.cantidad_minima_pedido !== null && datos.cantidad_minima_pedido !== undefined ? String(datos.cantidad_minima_pedido) : '';
     }
     if (tenantModoVenta === 'materiaprima') {
       if (inventarioModalProductoIdActual) {
@@ -25402,17 +25519,20 @@
         renderPreciosVolumen([], true);
       }
     }
-    els.invModalNotas.value = producto ? producto.notas || '' : '';
+    els.invModalNotas.value = datos ? datos.notas || '' : '';
 
     // Punto 159 (Segmento B): la imagen se asocia por id — igual que el
     // comprobante de Gastos, solo aplica editando un producto que ya
-    // existe, nunca al dar de alta uno nuevo.
+    // existe, nunca al dar de alta uno nuevo (tampoco al reanudar un
+    // borrador: nunca tuvo un id real que asociarle una imagen).
     els.invModalImagenField.hidden = !producto;
     if (producto) mostrarEstadoImagenProducto(producto);
 
-    ['inv-modal-nombre', 'inv-modal-sku', 'inv-modal-codigo-barras', 'inv-modal-unidad', 'inv-modal-costo', 'inv-modal-precio', 'inv-modal-requiere-receta', 'inv-modal-vendido-por-peso', 'inv-modal-usa-lotes', 'inv-modal-cantidad-minima-pedido'].forEach((id) =>
-      setFieldError(id, '')
-    );
+    [
+      'inv-modal-nombre', 'inv-modal-sku', 'inv-modal-codigo-barras', 'inv-modal-unidad', 'inv-modal-costo', 'inv-modal-precio',
+      'inv-modal-stock-minimo', 'inv-modal-stock-maximo', 'inv-modal-punto-reorden',
+      'inv-modal-requiere-receta', 'inv-modal-vendido-por-peso', 'inv-modal-usa-lotes', 'inv-modal-cantidad-minima-pedido',
+    ].forEach((id) => setFieldError(id, ''));
     els.invModalErrorGeneral.textContent = '';
     els.errorInvModalImagen.textContent = '';
     els.invCategoriasPanel.hidden = true;
@@ -25423,7 +25543,12 @@
     els.invModalNombre.focus();
   }
 
-  function cerrarProductoModal() {
+  function cerrarProductoModal({ guardado = false } = {}) {
+    if (guardado) {
+      borrarBorradorProducto();
+    } else if (guardarBorradorProductoSiAplica()) {
+      showToast('Guardado como borrador', false);
+    }
     els.invProductoModalOverlay.hidden = true;
     inventarioModalEditando = null;
   }
@@ -25625,9 +25750,11 @@
       return;
     }
 
-    ['inv-modal-nombre', 'inv-modal-sku', 'inv-modal-codigo-barras', 'inv-modal-unidad', 'inv-modal-costo', 'inv-modal-precio', 'inv-modal-requiere-receta', 'inv-modal-vendido-por-peso', 'inv-modal-usa-lotes', 'inv-modal-cantidad-minima-pedido'].forEach((id) =>
-      setFieldError(id, '')
-    );
+    [
+      'inv-modal-nombre', 'inv-modal-sku', 'inv-modal-codigo-barras', 'inv-modal-unidad', 'inv-modal-costo', 'inv-modal-precio',
+      'inv-modal-stock-minimo', 'inv-modal-stock-maximo', 'inv-modal-punto-reorden',
+      'inv-modal-requiere-receta', 'inv-modal-vendido-por-peso', 'inv-modal-usa-lotes', 'inv-modal-cantidad-minima-pedido',
+    ].forEach((id) => setFieldError(id, ''));
     els.invModalErrorGeneral.textContent = '';
 
     const nombre = els.invModalNombre.value.trim();
@@ -25667,6 +25794,32 @@
         return;
       }
       cantidadMinimaPedidoValor = minimo;
+    }
+
+    // Punto 552: los 5 campos numéricos se validan uno por uno en el
+    // cliente ANTES de enviar — antes caían todos juntos en el servidor
+    // con un solo mensaje genérico ("Alguno de los campos numéricos no
+    // es válido") sin decir cuál ni ponerle foco. El primer campo
+    // inválido recibe setFieldError() + .focus() + scrollIntoView(),
+    // mismo patrón ya usado en ticket-modal-monto-manual.
+    const CAMPOS_NUMERICOS_PRODUCTO = [
+      { id: 'inv-modal-costo', el: els.invModalCosto, mensaje: 'El costo debe ser un número mayor o igual a cero.', permiteNegativo: false },
+      { id: 'inv-modal-precio', el: els.invModalPrecio, mensaje: 'El precio debe ser un número mayor o igual a cero.', permiteNegativo: false },
+      { id: 'inv-modal-stock-minimo', el: els.invModalStockMinimo, mensaje: 'El stock mínimo debe ser un número.', permiteNegativo: true },
+      { id: 'inv-modal-stock-maximo', el: els.invModalStockMaximo, mensaje: 'El stock máximo debe ser un número.', permiteNegativo: true },
+      { id: 'inv-modal-punto-reorden', el: els.invModalPuntoReorden, mensaje: 'El punto de reorden debe ser un número.', permiteNegativo: true },
+    ];
+    for (const campo of CAMPOS_NUMERICOS_PRODUCTO) {
+      const texto = campo.el.value.trim();
+      if (!texto) continue;
+      const numero = Number(texto);
+      const invalido = !Number.isFinite(numero) || (!campo.permiteNegativo && numero < 0);
+      if (invalido) {
+        setFieldError(campo.id, campo.mensaje);
+        campo.el.focus();
+        campo.el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        return;
+      }
     }
 
     const payload = {
@@ -25710,12 +25863,26 @@
         return;
       }
       if (!res.ok) {
-        if (data.error === 'INV_SKU_DUPLICADO') setFieldError('inv-modal-sku', data.mensaje || 'Ya existe un producto con ese SKU.');
-        else if (data.error === 'INV_UNIDAD_INVALIDA') setFieldError('inv-modal-unidad', data.mensaje || 'Unidad inválida.');
-        else els.invModalErrorGeneral.textContent = data.mensaje || data.error || 'No se pudo guardar el producto.';
+        const CAMPO_POR_CODIGO_ERROR = {
+          INV_SKU_DUPLICADO: { id: 'inv-modal-sku', el: els.invModalSku, fallback: 'Ya existe un producto con ese SKU.' },
+          INV_UNIDAD_INVALIDA: { id: 'inv-modal-unidad', el: els.invModalUnidad, fallback: 'Unidad inválida.' },
+          INV_COSTO_INVALIDO: { id: 'inv-modal-costo', el: els.invModalCosto, fallback: 'El costo no es válido.' },
+          INV_PRECIO_INVALIDO: { id: 'inv-modal-precio', el: els.invModalPrecio, fallback: 'El precio no es válido.' },
+          INV_STOCK_MINIMO_INVALIDO: { id: 'inv-modal-stock-minimo', el: els.invModalStockMinimo, fallback: 'El stock mínimo no es válido.' },
+          INV_STOCK_MAXIMO_INVALIDO: { id: 'inv-modal-stock-maximo', el: els.invModalStockMaximo, fallback: 'El stock máximo no es válido.' },
+          INV_PUNTO_REORDEN_INVALIDO: { id: 'inv-modal-punto-reorden', el: els.invModalPuntoReorden, fallback: 'El punto de reorden no es válido.' },
+        };
+        const campoError = CAMPO_POR_CODIGO_ERROR[data.error];
+        if (campoError) {
+          setFieldError(campoError.id, data.mensaje || campoError.fallback);
+          campoError.el.focus();
+          campoError.el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        } else {
+          els.invModalErrorGeneral.textContent = data.mensaje || data.error || 'No se pudo guardar el producto.';
+        }
         return;
       }
-      cerrarProductoModal();
+      cerrarProductoModal({ guardado: true });
       mostrarProductoGuardado(data.mensaje || 'Producto guardado.');
       await cargarInventarios();
       cargarDashboardInventario();

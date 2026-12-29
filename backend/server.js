@@ -12575,13 +12575,24 @@ async function validarCuerpoProducto(req, res, idExcluir = null) {
   let stockMinimo = numeroOpcional(body.stock_minimo);
   let stockMaximo = numeroOpcional(body.stock_maximo);
   let puntoReorden = numeroOpcional(body.punto_reorden);
-  if ([costo, precio, stockMinimo, stockMaximo, puntoReorden].some((v) => Number.isNaN(v))) {
-    res.status(400).json({ error: 'Alguno de los campos numéricos no es válido.' });
-    return null;
-  }
-  if ((costo !== null && costo < 0) || (precio !== null && precio < 0)) {
-    res.status(400).json({ error: 'Costo y precio deben ser mayores o iguales a cero.' });
-    return null;
+  // Antes se validaban los 5 juntos con un solo mensaje genérico
+  // ("Alguno de los campos numéricos no es válido") que nunca decía
+  // cuál — el frontend no tenía forma de ponerle foco al campo real.
+  // Cada campo tiene ahora su propio código, consumido por
+  // setFieldError() en admin.js para enfocar exactamente ese campo.
+  const CAMPOS_NUMERICOS_PRODUCTO = [
+    { valor: costo, codigo: 'INV_COSTO_INVALIDO', mensaje: 'El costo debe ser un número mayor o igual a cero.', negativoInvalido: true },
+    { valor: precio, codigo: 'INV_PRECIO_INVALIDO', mensaje: 'El precio debe ser un número mayor o igual a cero.', negativoInvalido: true },
+    { valor: stockMinimo, codigo: 'INV_STOCK_MINIMO_INVALIDO', mensaje: 'El stock mínimo debe ser un número.', negativoInvalido: false },
+    { valor: stockMaximo, codigo: 'INV_STOCK_MAXIMO_INVALIDO', mensaje: 'El stock máximo debe ser un número.', negativoInvalido: false },
+    { valor: puntoReorden, codigo: 'INV_PUNTO_REORDEN_INVALIDO', mensaje: 'El punto de reorden debe ser un número.', negativoInvalido: false },
+  ];
+  for (const campo of CAMPOS_NUMERICOS_PRODUCTO) {
+    const invalido = Number.isNaN(campo.valor) || (campo.negativoInvalido && campo.valor !== null && campo.valor < 0);
+    if (invalido) {
+      res.status(400).json({ error: campo.codigo, mensaje: campo.mensaje });
+      return null;
+    }
   }
 
   const estado = ['activo', 'inactivo', 'archivado'].includes(body.estado) ? body.estado : 'activo';
