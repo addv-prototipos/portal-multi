@@ -6541,11 +6541,61 @@
             <button type="button" class="btn btn-secondary btn-block" id="btn-orden-modal-imprimir">
               Imprimir ticket
             </button>
+            <button type="button" class="btn btn-secondary btn-block" id="btn-orden-modal-devolucion" hidden>
+              Devolución / Garantía
+            </button>
             <button type="button" class="btn btn-danger btn-block" id="btn-orden-modal-eliminar">
               Eliminar
             </button>
           </section>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Devolución / Garantía (Arquitectura A, modo "refaccionaria", punto
+       en curso) — ligada a la venta abierta en #orden-modal-overlay. -->
+  <div class="modal-overlay" id="devolucion-modal-overlay" hidden>
+    <div class="modal">
+      <h2>Devolución / Garantía</h2>
+      <p class="modal-subtitulo" id="devolucion-modal-venta">Venta —</p>
+
+      <div class="field">
+        <label for="devolucion-producto-buscar">Producto (opcional)</label>
+        <input type="text" id="devolucion-producto-buscar" placeholder="Buscar por nombre, SKU o marca" autocomplete="off" />
+        <p class="field-hint" id="devolucion-producto-seleccionado" hidden></p>
+        <ul class="inv-compatibilidad-lista" id="devolucion-producto-resultados" hidden></ul>
+      </div>
+      <div class="field">
+        <label for="devolucion-cantidad">Cantidad</label>
+        <input type="number" id="devolucion-cantidad" min="0.001" step="any" value="1" />
+      </div>
+      <div class="field">
+        <label for="devolucion-motivo">Motivo</label>
+        <textarea id="devolucion-motivo" maxlength="255" rows="2" placeholder="Ej. Pieza no corresponde al vehículo del cliente"></textarea>
+      </div>
+      <div class="field">
+        <label for="devolucion-resolucion">Resolución</label>
+        <select id="devolucion-resolucion">
+          <option value="reembolso">Reembolso</option>
+          <option value="cambio">Cambio de pieza</option>
+          <option value="reparacion">Reparación / garantía con proveedor</option>
+        </select>
+      </div>
+      <div class="field" id="devolucion-monto-field">
+        <label for="devolucion-monto">Monto a reembolsar (opcional)</label>
+        <input type="number" id="devolucion-monto" min="0" step="0.01" placeholder="Solo para reporte — el reembolso real se hace aparte" />
+      </div>
+      <p class="field-error" id="devolucion-error" role="alert"></p>
+
+      <h3 class="ticket-modal-section-titulo">Devoluciones de esta venta</h3>
+      <ul class="inv-compatibilidad-lista" id="devolucion-historial-lista"></ul>
+
+      <div class="btn-row">
+        <button type="button" class="btn btn-secondary" id="btn-devolucion-cancelar">Cancelar</button>
+        <button type="button" class="btn btn-primary" id="btn-devolucion-guardar">
+          <span id="btn-devolucion-guardar-label">Registrar devolución</span>
+        </button>
       </div>
     </div>
   </div>
@@ -6684,6 +6734,18 @@
                 <div id="pedido-nuevo-email-sugerencias" class="orden-inventario-sugerencias" hidden></div>
               </div>
               <p class="field-error" id="error-pedido-nuevo-email" role="alert"></p>
+            </div>
+          </div>
+          <!-- Arquitectura A, modo "refaccionaria" (punto en curso): pedido
+               especial a proveedor — opcional, útil en cualquier giro. -->
+          <div class="gastos-modal-grid">
+            <div class="field">
+              <label for="pedido-nuevo-proveedor">Proveedor <span class="field-mark optional">(opcional)</span></label>
+              <input type="text" id="pedido-nuevo-proveedor" maxlength="200" autocomplete="off" placeholder="¿A quién se le pidió esta pieza?" />
+            </div>
+            <div class="field">
+              <label for="pedido-nuevo-fecha-estimada">Fecha estimada de llegada <span class="field-mark optional">(opcional)</span></label>
+              <input type="date" id="pedido-nuevo-fecha-estimada" />
             </div>
           </div>
         </div>
@@ -7046,6 +7108,54 @@
             <label for="inv-modal-proveedor">Proveedor principal<button type="button" class="campo-ayuda" data-campo="proveedor_principal" aria-label="Ver ayuda de Proveedor principal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Ayuda</button></label>
             <input type="text" id="inv-modal-proveedor" maxlength="200" placeholder="Opcional, texto libre" autocomplete="off" />
           </div>
+          <div class="field">
+            <label for="inv-modal-marca">Marca / fabricante<button type="button" class="campo-ayuda" data-campo="marca" aria-label="Ver ayuda de Marca"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Ayuda</button></label>
+            <input type="text" id="inv-modal-marca" maxlength="100" placeholder="Ej. Bosch, ACDelco, Genérico" autocomplete="off" />
+          </div>
+          <div class="field inv-modal-compatibilidad" id="inv-modal-compatibilidad-field" hidden>
+            <label>Compatibilidad vehicular<button type="button" class="campo-ayuda" data-campo="compatibilidad_vehiculo" aria-label="Ver ayuda de Compatibilidad vehicular"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Ayuda</button></label>
+            <ul class="inv-compatibilidad-lista" id="inv-compatibilidad-lista" aria-live="polite"></ul>
+            <div class="inv-compatibilidad-alta">
+              <input type="text" id="inv-compatibilidad-marca" maxlength="80" placeholder="Marca del vehículo (ej. Nissan)" autocomplete="off" />
+              <input type="text" id="inv-compatibilidad-modelo" maxlength="80" placeholder="Modelo (ej. Sentra)" autocomplete="off" />
+              <input type="number" id="inv-compatibilidad-anio-desde" placeholder="Año desde" min="1900" max="2100" />
+              <input type="number" id="inv-compatibilidad-anio-hasta" placeholder="Año hasta" min="1900" max="2100" />
+              <button type="button" class="btn-secondary" id="btn-inv-compatibilidad-agregar">Agregar</button>
+            </div>
+            <p class="field-error" id="inv-compatibilidad-error" role="alert"></p>
+          </div>
+          <!-- Arquitectura A, modo "materiaprima" (punto en curso): control
+               de lotes — mismo criterio de Sí/No que requiere_receta/
+               vendido_por_peso (fuerza respuesta explícita al dar de alta). -->
+          <div class="field inv-campo-colapsable" id="inv-modal-usa-lotes-field" hidden>
+            <label>Controla lotes/remesas <span class="required">*</span></label>
+            <div class="view-toggle" role="tablist" aria-label="Controla lotes/remesas">
+              <button type="button" class="view-toggle-btn" id="btn-inv-modal-usa-lotes-si" role="tab" aria-selected="false">Sí</button>
+              <button type="button" class="view-toggle-btn" id="btn-inv-modal-usa-lotes-no" role="tab" aria-selected="false">No</button>
+            </div>
+            <p class="field-hint">Exige número de lote al recibir entradas; las ventas consumen primero el lote que caduca antes (FEFO).</p>
+            <p class="field-error" id="error-inv-modal-usa-lotes" role="alert"></p>
+          </div>
+          <div class="field inv-modal-lotes" id="inv-modal-lotes-field" hidden>
+            <label>Lotes activos<button type="button" class="campo-ayuda" data-campo="lotes_inventario" aria-label="Ver ayuda de Lotes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Ayuda</button></label>
+            <ul class="inv-compatibilidad-lista" id="inv-lotes-lista" aria-live="polite"></ul>
+            <p class="field-hint">Los lotes se registran al capturar una entrada de compra/inventario inicial — no se agregan aquí.</p>
+          </div>
+          <div class="field" id="inv-modal-cantidad-minima-pedido-field">
+            <label for="inv-modal-cantidad-minima-pedido">Cantidad mínima de pedido<button type="button" class="campo-ayuda" data-campo="cantidad_minima_pedido" aria-label="Ver ayuda de Cantidad mínima de pedido"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Ayuda</button></label>
+            <input type="text" inputmode="decimal" id="inv-modal-cantidad-minima-pedido" placeholder="Opcional — ej. 10" autocomplete="off" />
+            <p class="field-error" id="error-inv-modal-cantidad-minima-pedido" role="alert"></p>
+          </div>
+          <div class="field inv-modal-precios-volumen" id="inv-modal-precios-volumen-field" hidden>
+            <label>Precios por volumen<button type="button" class="campo-ayuda" data-campo="precios_volumen" aria-label="Ver ayuda de Precios por volumen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Ayuda</button></label>
+            <ul class="inv-compatibilidad-lista" id="inv-precios-volumen-lista" aria-live="polite"></ul>
+            <div class="inv-compatibilidad-alta">
+              <input type="number" id="inv-precio-volumen-cantidad" placeholder="A partir de (cantidad)" min="0.001" step="0.001" />
+              <input type="text" inputmode="decimal" id="inv-precio-volumen-precio" placeholder="Precio unitario (MXN)" autocomplete="off" />
+              <button type="button" class="btn-secondary" id="btn-inv-precio-volumen-agregar">Agregar</button>
+            </div>
+            <p class="field-error" id="inv-precio-volumen-error" role="alert"></p>
+          </div>
           <div class="field inv-modal-notas">
             <label for="inv-modal-notas">Notas<button type="button" class="campo-ayuda" data-campo="notas" aria-label="Ver ayuda de Notas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Ayuda</button></label>
             <textarea id="inv-modal-notas" maxlength="2000" rows="3" placeholder="Opcional"></textarea>
@@ -7096,6 +7206,25 @@
           <p class="field-hint" id="inv-mov-costo-mxn-preview"></p>
           <p class="field-error" id="error-inv-mov-costo-usd" role="alert"></p>
         </div>
+      </div>
+      <!-- Arquitectura A, modo "materiaprima" (punto en curso): solo
+           visible en ENTRADA 'compra'/'inventario_inicial' sobre un
+           producto con usa_lotes=1 (ver aplicarVisibilidadLoteMovimiento
+           en admin.js) — registrarMovimiento() lo exige en ese caso. -->
+      <div id="inv-mov-lote-wrap" hidden>
+        <div class="field">
+          <label for="inv-mov-lote-numero">Número de lote <span class="required">*</span></label>
+          <input type="text" id="inv-mov-lote-numero" maxlength="80" placeholder="Ej. L-2026-045" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="inv-mov-lote-caducidad">Fecha de caducidad del lote</label>
+          <input type="date" id="inv-mov-lote-caducidad" />
+        </div>
+        <div class="field">
+          <label for="inv-mov-lote-proveedor">Proveedor de este lote</label>
+          <input type="text" id="inv-mov-lote-proveedor" maxlength="200" placeholder="Opcional" autocomplete="off" />
+        </div>
+        <p class="field-error" id="error-inv-mov-lote" role="alert"></p>
       </div>
       <div class="field">
         <label for="inv-mov-motivo">Motivo</label>

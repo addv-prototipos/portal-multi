@@ -135,6 +135,11 @@ function crearConexionFalsa({
   // el punto decimal) se ve afectado por agregar este parámetro.
   permiteDecimales = true,
   unidadNombre = 'Pieza',
+  // Arquitectura A, modo "materiaprima" (punto en curso): por defecto
+  // ningún test existente usa lotes — agregar este parámetro no afecta
+  // ninguna prueba ya escrita.
+  usaLotes = false,
+  lotesExistentes = [],
 } = {}) {
   const llamadas = [];
   const conexion = {
@@ -146,6 +151,12 @@ function crearConexionFalsa({
       llamadas.push({ sql, params });
       const s = sql.trim();
       if (s.startsWith('SET SESSION')) return [{}];
+      if (s.startsWith('SELECT id, cantidad_disponible FROM lotes_inventario')) {
+        return [lotesExistentes.filter((l) => l.cantidad_disponible > 0)];
+      }
+      if (s.startsWith('INSERT INTO lotes_inventario') || s.startsWith('UPDATE lotes_inventario')) {
+        return [{}];
+      }
       if (s.startsWith('SELECT p.id, p.tipo AS tipo_producto')) {
         return productoExiste
           ? [[{
@@ -155,6 +166,7 @@ function crearConexionFalsa({
               moneda: monedaProducto,
               unidad_nombre: unidadNombre,
               permite_decimales: permiteDecimales ? 1 : 0,
+              usa_lotes: usaLotes ? 1 : 0,
             }]]
           : [[]];
       }
@@ -369,6 +381,152 @@ describe('registrarMovimiento — camino feliz (transacción simulada)', () => {
 
     expect(resultado.error).toBe('INV_CONCURRENCIA');
     expect(conexion.release).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Arquitectura A, modo "materiaprima" (punto en curso): control de lotes
+// con consumo FEFO — el motor es compartido (registrarMovimiento), así
+// que estas pruebas viven junto al resto del motor, no en un archivo
+// aparte.
+describe('registrarMovimiento — lotes (materiaprima, FEFO)', () => {
+  beforeEach(() => {
+    pool.query.mockReset();
+    pool.getConnection.mockReset();
+  });
+
+  test('entrada "compra" en un producto con usa_lotes=1 sin lote capturado: responde INV_LOTE_REQUERIDO, nunca llega a tocar existencias', async () => {
+    const { conexion } = crearConexionFalsa({ disponibleActual: 0, usaLotes: true });
+    pool.getConnection.mockResolvedValue(conexion);
+
+    const resultado = await registrarMovimiento({
+      productoId: 30, almacenId: 1, tipo: 'compra', cantidad: 10, usuario: 'admin',
+    });
+
+    expect(resultado.error).toBe('INV_LOTE_REQUERIDO');
+    expect(conexion.rollback).toHaveBeenCalledTimes(1);
+    expect(conexion.commit).not.toHaveBeenCalled();
+  });
+
+  test('entrada "inventario_inicial" también exige lote (mismo candado que "compra")', async () => {
+    const { conexion } = crearConexionFalsa({ disponibleActual: 0, usaLotes: true });
+    pool.getConnection.mockResolvedValue(conexion);
+
+    const resultado = await registrarMovimiento({
+      productoId: 30, almacenId: 1, tipo: 'inventario_inicial', cantidad: 10, usuario: 'admin',
+    });
+
+    expect(resultado.error).toBe('INV_LOTE_REQUERIDO');
+  });
+
+  test('entrada "ajuste_positivo" sin lote: NO se rechaza (los únicos 2 tipos que lo exigen son compra/inventario_inicial)', async () => {
+    const { conexion } = crearConexionFalsa({ disponibleActual: 0, usaLotes: true });
+    pool.getConnection.mockResolvedValue(conexion);
+
+    const resultado = await registrarMovimiento({
+      productoId: 30, almacenId: 1, tipo: 'ajuste_positivo', cantidad: 10, usuario: 'admin',
+    });
+
+    expect(resultado.error).toBeUndefined();
+    expect(conexion.commit).toHaveBeenCalledTimes(1);
+  });
+
+  test('entrada "compra" sin número de lote vacío/espacios responde INV_LOTE_INVALIDO', async () => {
+    const { conexion } = crearConexionFalsa({ disponibleActual: 0, usaLotes: true });
+    pool.getConnection.mockResolvedValue(conexion);
+
+    const resultado = await registrarMovimiento({
+      productoId: 30, almacenId: 1, tipo: 'compra', cantidad: 10, usuario: 'admin',
+      lote: { numeroLote: '   ' },
+    });
+
+    expect(resultado.error).toBe('INV_LOTE_INVALIDO');
+  });
+
+  test('entrada "compra" con fecha de caducidad en formato inválido responde INV_LOTE_INVALIDO', async () => {
+    const { conexion } = crearConexionFalsa({ disponibleActual: 0, usaLotes: true });
+    pool.getConnection.mockResolvedValue(conexion);
+
+    const resultado = await registrarMovimiento({
+      productoId: 30, almacenId: 1, tipo: 'compra', cantidad: 10, usuario: 'admin',
+      lote: { numeroLote: 'L-001', fechaCaducidad: '10-01-2027' },
+    });
+
+    expect(resultado.error).toBe('INV_LOTE_INVALIDO');
+  });
+
+  test('entrada "compra" con lote válido: inserta/suma en lotes_inventario y hace commit', async () => {
+    const { conexion, llamadas } = crearConexionFalsa({ disponibleActual: 0, usaLotes: true });
+    pool.getConnection.mockResolvedValue(conexion);
+
+    const resultado = await registrarMovimiento({
+      productoId: 30, almacenId: 1, tipo: 'compra', cantidad: 10, usuario: 'admin',
+      lote: { numeroLote: 'L-001', fechaCaducidad: '2027-03-15', proveedorLote: 'Proveedor X' },
+    });
+
+    expect(resultado.error).toBeUndefined();
+    expect(conexion.commit).toHaveBeenCalledTimes(1);
+    const insertLote = llamadas.find((l) => l.sql.trim().startsWith('INSERT INTO lotes_inventario'));
+    expect(insertLote).toBeDefined();
+    expect(insertLote.params).toEqual([30, 'L-001', 10, '2027-03-15', 'Proveedor X', expect.any(Date), expect.any(Date)]);
+  });
+
+  test('salida: consume FEFO — primero el lote que caduca antes, cruzando a un segundo lote si no alcanza', async () => {
+    const lotesExistentes = [
+      { id: 1, cantidad_disponible: 10 }, // simula ya venir ordenado por fecha_caducidad ASC (el SQL real ordena)
+      { id: 2, cantidad_disponible: 20 },
+    ];
+    const { conexion, llamadas } = crearConexionFalsa({
+      disponibleActual: 30, usaLotes: true, lotesExistentes,
+    });
+    pool.getConnection.mockResolvedValue(conexion);
+
+    const resultado = await registrarMovimiento({
+      productoId: 30, almacenId: 1, tipo: 'venta', cantidad: 12, usuario: 'admin',
+    });
+
+    expect(resultado.error).toBeUndefined();
+    expect(conexion.commit).toHaveBeenCalledTimes(1);
+    const updates = llamadas.filter((l) => l.sql.trim().startsWith('UPDATE lotes_inventario SET cantidad_disponible'));
+    expect(updates).toHaveLength(2);
+    expect(updates[0].params).toEqual([10, expect.any(Date), 1]); // agota el lote 1 completo (10)
+    expect(updates[1].params).toEqual([2, expect.any(Date), 2]); // toma solo 2 del lote 2 (12 - 10)
+    const sinLote = llamadas.find((l) => l.sql.trim().startsWith('INSERT INTO lotes_inventario'));
+    expect(sinLote).toBeUndefined(); // alcanzó con los lotes reales, nunca crea "SIN-LOTE"
+  });
+
+  test('salida: los lotes reales no alcanzan y "permitir negativo" está activo — el faltante cae en un lote sintético "SIN-LOTE"', async () => {
+    const lotesExistentes = [{ id: 1, cantidad_disponible: 5 }];
+    const { conexion, llamadas } = crearConexionFalsa({
+      disponibleActual: 5, usaLotes: true, lotesExistentes,
+    });
+    pool.getConnection.mockResolvedValue(conexion);
+    // negativoPermitido() lee vía el `pool` plano (NO la conexión
+    // transaccional) — mismo patrón ya usado en el test de "salida sin
+    // stock suficiente" de arriba en este archivo.
+    pool.query.mockResolvedValueOnce([[{ valor: '1' }]]);
+
+    const resultado = await registrarMovimiento({
+      productoId: 30, almacenId: 1, tipo: 'venta', cantidad: 8, usuario: 'admin',
+    });
+
+    expect(resultado.error).toBeUndefined();
+    expect(resultado.existenciaPosterior).toBe(-3);
+    const sinLote = llamadas.find((l) => l.sql.trim().startsWith('INSERT INTO lotes_inventario'));
+    expect(sinLote).toBeDefined();
+    expect(sinLote.params[0]).toBe(30);
+    expect(sinLote.params[1]).toBe(-3); // -(8-5), lo que ningún lote real pudo cubrir
+  });
+
+  test('producto sin usa_lotes (default, cualquier giro): nunca toca lotes_inventario', async () => {
+    const { conexion, llamadas } = crearConexionFalsa({ disponibleActual: 10 });
+    pool.getConnection.mockResolvedValue(conexion);
+
+    const resultado = await registrarMovimiento({
+      productoId: 1, almacenId: 1, tipo: 'venta', cantidad: 3, usuario: 'admin',
+    });
+
+    expect(resultado.error).toBeUndefined();
+    expect(llamadas.some((l) => l.sql.includes('lotes_inventario'))).toBe(false);
   });
 });
 

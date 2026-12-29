@@ -13,7 +13,14 @@ const {
 } = require('../../scripts/ensureSchema');
 
 function mockDb() {
-  return { query: jest.fn() };
+  // Default para cualquier llamada no cubierta por un mockResolvedValueOnce
+  // explícito en el test (ALTER/UPDATE de backfill, y el SELECT nuevo de
+  // asegurarColumnasCicloVidaTenant() que revisa el ENUM de
+  // modo_venta/giro_anterior_archivado) — sin esto, una llamada extra que
+  // destructura `[fila] = await db.query(...)` revienta con "not iterable"
+  // en vez de simplemente no encontrar la columna (mismo criterio N-02:
+  // nunca copiar a mano cuántas llamadas hace la función real).
+  return { query: jest.fn().mockResolvedValue([[]]) };
 }
 
 // Derivado de COLUMNAS_NUEVAS (fuente real en ensureSchema.js), nunca una
@@ -54,8 +61,12 @@ describe('scripts/ensureSchema.js', () => {
       expect(db.query.mock.calls.some(([sql]) =>
         /UPDATE tenants SET ticket_impresion_habilitado = marca_lookfeel_habilitado/.test(sql)
       )).toBe(true);
-      // 1 SELECT + alters + 2 backfills (sucursales + ticket_impresion).
-      expect(db.query).toHaveBeenCalledTimes(1 + COLUMNAS_NUEVAS.length + 2);
+      // 1 SELECT + alters + 2 backfills (sucursales + ticket_impresion) +
+      // 1 SELECT del check de ENUM modo_venta/giro_anterior_archivado
+      // (refaccionaria, punto en curso) — con el mock default ([[]]) no
+      // encuentra ninguna de las 2 columnas, así que nunca dispara ningún
+      // ALTER MODIFY COLUMN adicional.
+      expect(db.query).toHaveBeenCalledTimes(1 + COLUMNAS_NUEVAS.length + 2 + 1);
     });
 
     test('backfillea sucursales_habilitado=1 solo para tenants que ya están en un grupo, solo cuando la columna se acaba de agregar', async () => {
@@ -67,10 +78,11 @@ describe('scripts/ensureSchema.js', () => {
 
       await asegurarColumnasCicloVidaTenant(db);
 
-      // 1 SELECT + 1 ALTER (sucursales_habilitado) + 1 UPDATE backfill.
+      // 1 SELECT + 1 ALTER (sucursales_habilitado) + 1 UPDATE backfill + 1
+      // SELECT del check de ENUM modo_venta/giro_anterior_archivado.
       // ticket_impresion_habilitado ya existe en este mock, así que su
       // backfill no dispara.
-      expect(db.query).toHaveBeenCalledTimes(3);
+      expect(db.query).toHaveBeenCalledTimes(4);
       expect(db.query.mock.calls[1][0]).toMatch(/ALTER TABLE tenants ADD COLUMN sucursales_habilitado/);
       expect(db.query.mock.calls[2][0]).toMatch(
         /UPDATE tenants SET sucursales_habilitado = 1\s+WHERE grupo_sucursal_id IS NOT NULL AND sucursales_habilitado = 0/
@@ -83,7 +95,11 @@ describe('scripts/ensureSchema.js', () => {
 
       await asegurarColumnasCicloVidaTenant(db);
 
-      expect(db.query).toHaveBeenCalledTimes(1);
+      // 1 SELECT inicial + 1 SELECT del check de ENUM modo_venta/
+      // giro_anterior_archivado (default del mock trae ambas columnas sin
+      // 'refaccionaria', ver mockDb() — pero el mock genérico [[]] no las
+      // incluye del todo, así que tampoco dispara ningún MODIFY COLUMN).
+      expect(db.query).toHaveBeenCalledTimes(2);
       expect(db.query.mock.calls.some(([sql]) => /UPDATE tenants SET sucursales_habilitado/.test(sql))).toBe(false);
       expect(db.query.mock.calls.some(([sql]) => /UPDATE tenants SET ticket_impresion_habilitado/.test(sql))).toBe(false);
     });
@@ -94,7 +110,7 @@ describe('scripts/ensureSchema.js', () => {
 
       await asegurarColumnasCicloVidaTenant(db);
 
-      expect(db.query).toHaveBeenCalledTimes(1);
+      expect(db.query).toHaveBeenCalledTimes(2);
     });
 
     test('agrega solo las columnas que faltan', async () => {
@@ -116,7 +132,71 @@ describe('scripts/ensureSchema.js', () => {
       // los 2 backfills disparan.
       expect(db.query.mock.calls.some(([sql]) => /UPDATE tenants SET sucursales_habilitado = 1/.test(sql))).toBe(true);
       expect(db.query.mock.calls.some(([sql]) => /UPDATE tenants SET ticket_impresion_habilitado/.test(sql))).toBe(true);
-      expect(db.query).toHaveBeenCalledTimes(1 + faltantes.length + 2);
+      // + 1 SELECT del check de ENUM modo_venta/giro_anterior_archivado.
+      expect(db.query).toHaveBeenCalledTimes(1 + faltantes.length + 2 + 1);
+    });
+
+    test('instalación con el ENUM viejo (sin "refaccionaria" ni "materiaprima"): corre MODIFY COLUMN en las 2 columnas', async () => {
+      const db = mockDb();
+      db.query
+        .mockResolvedValueOnce([TODAS_LAS_COLUMNAS]) // todas las columnas de ciclo de vida ya existen
+        .mockResolvedValueOnce([
+          [
+            { COLUMN_NAME: 'modo_venta', COLUMN_TYPE: "enum('producto','servicio','farmacia','abarrotes','eventos','salon','bebidas')" },
+            { COLUMN_NAME: 'giro_anterior_archivado', COLUMN_TYPE: "enum('producto','servicio','farmacia','abarrotes','eventos','salon','bebidas')" },
+          ],
+        ]);
+
+      await asegurarColumnasCicloVidaTenant(db);
+
+      expect(db.query).toHaveBeenCalledTimes(4);
+      expect(db.query.mock.calls.some(([sql]) =>
+        /ALTER TABLE tenants MODIFY COLUMN modo_venta ENUM\([^)]*'materiaprima'/.test(sql)
+      )).toBe(true);
+      expect(db.query.mock.calls.some(([sql]) =>
+        /ALTER TABLE tenants MODIFY COLUMN giro_anterior_archivado ENUM\([^)]*'materiaprima'/.test(sql)
+      )).toBe(true);
+    });
+
+    // Punto en curso (materiaprima): una instalación que ya había migrado
+    // a "refaccionaria" en una corrida anterior, pero todavía no a
+    // "materiaprima" — el check es por 'materiaprima' (el valor más
+    // nuevo), así que el MODIFY corre otra vez para agregarlo, sin
+    // depender de si 'refaccionaria' ya estaba o no.
+    test('instalación ya migrada a "refaccionaria" pero no a "materiaprima": corre MODIFY COLUMN de nuevo', async () => {
+      const db = mockDb();
+      db.query
+        .mockResolvedValueOnce([TODAS_LAS_COLUMNAS])
+        .mockResolvedValueOnce([
+          [
+            { COLUMN_NAME: 'modo_venta', COLUMN_TYPE: "enum('producto','servicio','farmacia','abarrotes','eventos','salon','bebidas','refaccionaria')" },
+            { COLUMN_NAME: 'giro_anterior_archivado', COLUMN_TYPE: "enum('producto','servicio','farmacia','abarrotes','eventos','salon','bebidas','refaccionaria')" },
+          ],
+        ]);
+
+      await asegurarColumnasCicloVidaTenant(db);
+
+      expect(db.query).toHaveBeenCalledTimes(4);
+      expect(db.query.mock.calls.some(([sql]) =>
+        /ALTER TABLE tenants MODIFY COLUMN modo_venta ENUM\([^)]*'materiaprima'/.test(sql)
+      )).toBe(true);
+    });
+
+    test('instalación ya migrada (ENUM ya trae "materiaprima"): no repite el MODIFY COLUMN', async () => {
+      const db = mockDb();
+      db.query
+        .mockResolvedValueOnce([TODAS_LAS_COLUMNAS])
+        .mockResolvedValueOnce([
+          [
+            { COLUMN_NAME: 'modo_venta', COLUMN_TYPE: "enum('producto','servicio','farmacia','abarrotes','eventos','salon','bebidas','refaccionaria','materiaprima')" },
+            { COLUMN_NAME: 'giro_anterior_archivado', COLUMN_TYPE: "enum('producto','servicio','farmacia','abarrotes','eventos','salon','bebidas','refaccionaria','materiaprima')" },
+          ],
+        ]);
+
+      await asegurarColumnasCicloVidaTenant(db);
+
+      expect(db.query).toHaveBeenCalledTimes(2);
+      expect(db.query.mock.calls.some(([sql]) => /MODIFY COLUMN/.test(sql))).toBe(false);
     });
   });
 

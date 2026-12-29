@@ -267,7 +267,7 @@ const COLUMNAS_NUEVAS = [
   {
     nombre: 'modo_venta',
     definicion:
-      "ENUM('producto','servicio','farmacia','abarrotes','eventos','salon','bebidas') NOT NULL DEFAULT 'producto'",
+      "ENUM('producto','servicio','farmacia','abarrotes','eventos','salon','bebidas','refaccionaria','materiaprima') NOT NULL DEFAULT 'producto'",
   },
   // Cambio de giro con archivado (Arquitectura A, punto en curso): al
   // confirmar un cambio de `modo_venta` con datos reales, el catálogo/
@@ -282,7 +282,7 @@ const COLUMNAS_NUEVAS = [
   // en `giro_aviso_purga_enviado_en` para no mandarlo dos veces). NULL en
   // las 3 = no hay nada archivado pendiente (el caso normal, y también el
   // estado tras una restauración o una purga ya ejecutada).
-  { nombre: 'giro_anterior_archivado', definicion: "ENUM('producto','servicio','farmacia','abarrotes','eventos','salon','bebidas') NULL" },
+  { nombre: 'giro_anterior_archivado', definicion: "ENUM('producto','servicio','farmacia','abarrotes','eventos','salon','bebidas','refaccionaria','materiaprima') NULL" },
   { nombre: 'giro_archivo_en', definicion: 'DATETIME NULL' },
   { nombre: 'giro_aviso_purga_enviado_en', definicion: 'DATETIME NULL' },
 ];
@@ -321,6 +321,35 @@ async function asegurarColumnasCicloVidaTenant(db) {
     // todos). Nadie pierde el ticket de impresión que ya estaba usando.
     await db.query(
       `UPDATE tenants SET ticket_impresion_habilitado = marca_lookfeel_habilitado`
+    );
+  }
+
+  // Giro "Refaccionaria"/"Materias primas" (punto en curso, dic 2026):
+  // agregar un valor nuevo a un ENUM ya existente NUNCA basta con cambiar
+  // el literal de arriba — una instalación que ya tenía la columna se
+  // queda con el ENUM viejo hasta un ALTER MODIFY real (mismo patrón ya
+  // documentado en backend/db.js para notificaciones_cliente.tipo). Se
+  // revisan las 2 columnas que usan este mismo ENUM (modo_venta y
+  // giro_anterior_archivado) por separado — nada garantiza que avancen
+  // juntas si una sesión futura solo corrige una a mano. El check es por
+  // 'materiaprima' (el valor más nuevo), no por 'refaccionaria' — así
+  // cubre tanto la instalación que nunca tuvo ninguno de los 2 como la
+  // que ya migró a refaccionaria pero no a materiaprima, en un solo
+  // chequeo por columna.
+  const [colsGiroEnum] = await db.query(
+    `SELECT COLUMN_NAME, COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tenants' AND COLUMN_NAME IN ('modo_venta', 'giro_anterior_archivado')`
+  );
+  const colModoVenta = colsGiroEnum.find((c) => c.COLUMN_NAME === 'modo_venta');
+  if (colModoVenta && !colModoVenta.COLUMN_TYPE.includes('materiaprima')) {
+    await db.query(
+      "ALTER TABLE tenants MODIFY COLUMN modo_venta ENUM('producto','servicio','farmacia','abarrotes','eventos','salon','bebidas','refaccionaria','materiaprima') NOT NULL DEFAULT 'producto'"
+    );
+  }
+  const colGiroAnterior = colsGiroEnum.find((c) => c.COLUMN_NAME === 'giro_anterior_archivado');
+  if (colGiroAnterior && !colGiroAnterior.COLUMN_TYPE.includes('materiaprima')) {
+    await db.query(
+      "ALTER TABLE tenants MODIFY COLUMN giro_anterior_archivado ENUM('producto','servicio','farmacia','abarrotes','eventos','salon','bebidas','refaccionaria','materiaprima') NULL"
     );
   }
 }

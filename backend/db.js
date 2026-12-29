@@ -1155,6 +1155,21 @@ async function ensureSchema(db = pool) {
     await db.query("ALTER TABLE pedidos ADD COLUMN tipo ENUM('cotizacion','pedido') NOT NULL DEFAULT 'cotizacion'");
   }
 
+  // Arquitectura A, modo "refaccionaria" (punto en curso): "pedido especial
+  // a proveedor" (esperar que llegue una pieza que no hay en stock) es un
+  // eje DISTINTO de `tipo` (que clasifica el compromiso del CLIENTE, no la
+  // espera del PROVEEDOR) — un cliente puede ya haber decidido comprar
+  // (tipo='pedido') Y la tienda seguir esperando la pieza al mismo tiempo.
+  // 2 campos opcionales, nunca gatean nada del kanban existente (estado/
+  // etapas sin cambios) — solo info visible en el detalle del pedido.
+  const nombresColumnasPedidos = colsPedidos.map((c) => c.COLUMN_NAME);
+  if (!nombresColumnasPedidos.includes('proveedor_pedido')) {
+    await db.query('ALTER TABLE pedidos ADD COLUMN proveedor_pedido VARCHAR(200) NULL');
+  }
+  if (!nombresColumnasPedidos.includes('fecha_estimada_llegada')) {
+    await db.query('ALTER TABLE pedidos ADD COLUMN fecha_estimada_llegada DATE NULL');
+  }
+
   // pedido_historial (Punto 508, Segmento 3): bitácora de CADA cambio de
   // etapa — sin esto, "tiempo promedio por etapa"/"ciclo promedio de
   // cierre" (reportes aprobados) solo se podrían calcular sobre la etapa
@@ -1171,6 +1186,152 @@ async function ensureSchema(db = pool) {
       creado_en DATETIME NOT NULL,
       KEY idx_pedido_historial_pedido (pedido_id),
       KEY idx_pedido_historial_creado_en (creado_en)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  // compatibilidad_vehiculo (Arquitectura A, modo "refaccionaria", punto
+  // en curso): 1 producto puede servir para varios vehículos — tabla
+  // aparte (no columnas en productos) porque es una relación 1-a-N real,
+  // no un campo más. `archivado_giro_en` sigue el mismo patrón ya
+  // existente en productos/ordenes_compra/movimientos_inventario (ver
+  // cambioGiroArchivado.js) para que un cambio de giro archive también
+  // estas filas junto con el producto dueño. Sin CONSTRAINT FOREIGN KEY,
+  // mismo motivo que el resto de este archivo (abonos/orden_productos).
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS compatibilidad_vehiculo (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      producto_id INT NOT NULL,
+      marca_vehiculo VARCHAR(80) NOT NULL,
+      modelo VARCHAR(80) NOT NULL,
+      anio_desde SMALLINT NULL,
+      anio_hasta SMALLINT NULL,
+      notas VARCHAR(255) NULL,
+      archivado_giro_en DATETIME NULL,
+      creado_en DATETIME NOT NULL,
+      KEY idx_compatibilidad_producto (producto_id),
+      KEY idx_compatibilidad_busqueda (marca_vehiculo, modelo),
+      KEY idx_compatibilidad_archivado (archivado_giro_en)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  // devoluciones (Arquitectura A, modo "refaccionaria", punto en curso):
+  // registro de una devolución/garantía ligada a la VENTA original — a
+  // propósito genérico (no exclusivo de refaccionaria, cualquier giro de
+  // producto físico puede usarlo después) pero solo se expone en la UI
+  // de Ventas cuando el tenant está en modo "refaccionaria" por ahora
+  // (ver frontend/admin.js). `numero_devolucion` usa el mismo patrón
+  // INSERT-placeholder→UPDATE que numero_compra/numero_pedido — placeholder
+  // único por folioTemporalUnico(), NUNCA un literal fijo (ver el gotcha
+  // ya documentado en CLAUDE.md, punto 545: un literal fijo revienta la
+  // UNIQUE KEY bajo 2 devoluciones simultáneas). Sin CONSTRAINT FOREIGN
+  // KEY, mismo motivo que el resto de este archivo.
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS devoluciones (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      numero_devolucion VARCHAR(20) NOT NULL,
+      orden_compra_id INT NOT NULL,
+      producto_id INT NULL,
+      cantidad DECIMAL(12,3) NOT NULL,
+      motivo VARCHAR(255) NOT NULL,
+      resolucion ENUM('reembolso','cambio','reparacion') NOT NULL DEFAULT 'reembolso',
+      monto_reembolso DECIMAL(12,2) NULL,
+      archivado_giro_en DATETIME NULL,
+      creado_por VARCHAR(200) NULL,
+      creado_en DATETIME NOT NULL,
+      UNIQUE KEY uq_devoluciones_numero (numero_devolucion),
+      KEY idx_devoluciones_orden (orden_compra_id),
+      KEY idx_devoluciones_producto (producto_id),
+      KEY idx_devoluciones_archivado (archivado_giro_en),
+      CONSTRAINT chk_devoluciones_cantidad CHECK (cantidad > 0)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  // lotes_inventario (Arquitectura A, modo "materiaprima", punto en
+  // curso): control de lotes/remesas con fecha de caducidad propia — la
+  // limitación real que la sesión anterior encontró en Farmacia
+  // (`productos.fecha_expiracion` es 1 fecha por PRODUCTO, nunca por
+  // lote) se cierra aquí, SOLO para productos con `usa_lotes = 1`
+  // (gatea por producto, ver columna más abajo — nunca obligatorio para
+  // el resto del catálogo de ningún giro). `cantidad_disponible` es el
+  // saldo vivo de ESE lote — `registrarMovimiento()` lo mantiene (FEFO:
+  // consume primero el lote que caduca antes) dentro de la MISMA
+  // transacción atómica que ya actualiza `existencias.disponible`, nunca
+  // en una segunda transacción aparte (ver utils/inventario.js). Puede
+  // quedar en NEGATIVO solo cuando el ajuste "permitir negativo" global ya
+  // está activo Y el saldo agregado de TODOS los lotes de ese producto no
+  // alcanza — el lote con la caducidad más lejana absorbe el faltante,
+  // para nunca perder el rastro de qué parte de la venta no tenía lote
+  // real detrás (ver comentario en registrarMovimiento). `archivado_giro_en`
+  // mismo patrón que el resto de tablas de giro. Sin CONSTRAINT FOREIGN
+  // KEY, mismo motivo que el resto de este archivo.
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS lotes_inventario (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      producto_id INT NOT NULL,
+      numero_lote VARCHAR(80) NOT NULL,
+      cantidad_disponible DECIMAL(12,3) NOT NULL DEFAULT 0,
+      fecha_caducidad DATE NULL,
+      proveedor_lote VARCHAR(200) NULL,
+      archivado_giro_en DATETIME NULL,
+      creado_en DATETIME NOT NULL,
+      actualizado_en DATETIME NOT NULL,
+      UNIQUE KEY uq_lotes_producto_numero (producto_id, numero_lote),
+      KEY idx_lotes_producto (producto_id),
+      KEY idx_lotes_caducidad (fecha_caducidad),
+      KEY idx_lotes_archivado (archivado_giro_en)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  // precios_volumen (Arquitectura A, modo "materiaprima", punto en
+  // curso): descuento por mayoreo — N escalones por producto
+  // (cantidad_minima, precio_unitario). Solo CATÁLOGO (qué precio aplica
+  // a partir de cuánta cantidad) — aplicarlo de verdad en una venta/pedido
+  // queda a criterio del admin (mismo alcance acotado que
+  // descuento_porcentaje ya existente en Pedidos), no automático todavía.
+  // Sin CONSTRAINT FOREIGN KEY, mismo motivo que el resto de este archivo.
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS precios_volumen (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      producto_id INT NOT NULL,
+      cantidad_minima DECIMAL(12,3) NOT NULL,
+      precio_unitario DECIMAL(10,2) NOT NULL,
+      archivado_giro_en DATETIME NULL,
+      creado_en DATETIME NOT NULL,
+      KEY idx_precios_volumen_producto (producto_id),
+      KEY idx_precios_volumen_archivado (archivado_giro_en),
+      CONSTRAINT chk_precios_volumen_cantidad CHECK (cantidad_minima > 0),
+      CONSTRAINT chk_precios_volumen_precio CHECK (precio_unitario >= 0)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  // pedido_productos (Arquitectura A, modo "materiaprima", punto en
+  // curso): líneas ADICIONALES de un pedido/cotización — cierra el hueco
+  // real encontrado en el análisis ("una cotización de insumos casi
+  // siempre es multi-producto, hoy Pedidos solo guarda 1 por fila").
+  // Diseño ADITIVO a propósito, nunca reemplaza las columnas existentes
+  // de `pedidos` (concepto/producto_id/producto_cantidad siguen siendo la
+  // línea "principal"/resumen, igual que siempre, para los otros 8
+  // giros) — esta tabla es solo para líneas EXTRA que el admin agrega
+  // después de crear el pedido, mismo patrón de "lista satélite que se
+  // llena después de crear el padre" que `compatibilidad_vehiculo` ya usa
+  // con productos. Nunca gatea el kanban/estado del pedido. SIN
+  // `archivado_giro_en` a propósito (a diferencia de las demás tablas de
+  // este punto): su padre, `pedidos`, tampoco está en
+  // cambioGiroArchivado.js:TABLAS_ARCHIVABLES — los pedidos/cotizaciones
+  // son genéricos entre giros y nunca se archivan al cambiar de giro,
+  // archivar al hijo sin el padre dejaría un estado inconsistente. Sin
+  // CONSTRAINT FOREIGN KEY, mismo motivo que el resto de este archivo.
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS pedido_productos (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      pedido_id INT NOT NULL,
+      producto_id INT NULL,
+      descripcion VARCHAR(255) NOT NULL,
+      cantidad DECIMAL(12,3) NOT NULL,
+      creado_en DATETIME NOT NULL,
+      KEY idx_pedido_productos_pedido (pedido_id),
+      KEY idx_pedido_productos_producto (producto_id),
+      CONSTRAINT chk_pedido_productos_cantidad CHECK (cantidad > 0)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
@@ -1584,10 +1745,14 @@ async function ensureSchema(db = pool) {
              OR p.punto_reorden IS NOT NULL OR up.nombre IS NULL OR up.nombre NOT IN ('Hora', 'Paquete'))`
   );
 
-  // Punto 213: fecha de expiración opcional, POR PRODUCTO (no por lote —
-  // decisión explícita del usuario, este esquema no tiene concepto de
-  // lotes/remesas). Nunca aplica a servicios (mismo criterio que stock
-  // mínimo/máximo/punto de reorden arriba).
+  // Punto 213: fecha de expiración opcional, POR PRODUCTO (no por lote).
+  // Nunca aplica a servicios (mismo criterio que stock mínimo/máximo/
+  // punto de reorden arriba). Arquitectura A, modo "materiaprima" (punto
+  // en curso): el control POR LOTE real (varias remesas del mismo
+  // producto, cada una con su propia caducidad) vive aparte en
+  // `lotes_inventario`, gateado por `productos.usa_lotes` — este campo
+  // (`fecha_expiracion`) sigue existiendo tal cual para el resto de
+  // giros, sin tocar su semántica.
   const [colsFechaExpiracion] = await db.query(
     `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'productos'`
   );
@@ -1612,6 +1777,35 @@ async function ensureSchema(db = pool) {
   }
   if (!nombresColumnasProductosGiro.includes('vendido_por_peso')) {
     await db.query('ALTER TABLE productos ADD COLUMN vendido_por_peso TINYINT(1) NOT NULL DEFAULT 0');
+  }
+
+  // Arquitectura A, modo "refaccionaria" (punto en curso): "marca" es un
+  // campo libre (no catálogo) a propósito — a diferencia de categoria_id
+  // (sí es un catálogo real, para TIPO de pieza: frenos/filtros/etc.),
+  // marca/fabricante (Bosch/ACDelco/Genérico) no necesita normalización
+  // estricta para el volumen esperado de este giro. Visible para
+  // CUALQUIER giro (nunca se oculta el campo por completo en el modal,
+  // solo cambia el placeholder/ejemplo cuando el tenant es refaccionaria)
+  // — útil para abarrotes/bebidas también, mismo criterio que
+  // proveedor_principal, que tampoco está gateado por giro.
+  if (!nombresColumnasProductosGiro.includes('marca')) {
+    await db.query('ALTER TABLE productos ADD COLUMN marca VARCHAR(100) NULL');
+  }
+
+  // Arquitectura A, modo "materiaprima" (punto en curso): `usa_lotes`
+  // gatea, POR PRODUCTO, si `registrarMovimiento()` debe exigir/consumir
+  // lotes reales de `lotes_inventario` (ver utils/inventario.js) — mismo
+  // criterio que `requiere_receta`/`vendido_por_peso` arriba, DEFAULT 0
+  // para no afectar ningún producto existente de ningún giro.
+  // `cantidad_minima_pedido` es el "pedido mínimo" del análisis de
+  // compatibilidad — libre para cualquier giro (nunca gateado), solo se
+  // valida de verdad al crear un Pedido (ver validarDatosPedido en
+  // server.js); NULL = sin mínimo, comportamiento de siempre.
+  if (!nombresColumnasProductosGiro.includes('usa_lotes')) {
+    await db.query('ALTER TABLE productos ADD COLUMN usa_lotes TINYINT(1) NOT NULL DEFAULT 0');
+  }
+  if (!nombresColumnasProductosGiro.includes('cantidad_minima_pedido')) {
+    await db.query('ALTER TABLE productos ADD COLUMN cantidad_minima_pedido DECIMAL(12,3) NULL');
   }
 
   // Catálogo de colaboradores (Arquitectura A, modo "salon" — punto en

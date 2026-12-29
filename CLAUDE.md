@@ -223,6 +223,42 @@ usado en todo este repo hasta hoy) cuenta como prueba de
 
 ## Gotchas operativos recurrentes (leer antes de tocar Docker/nginx/CSP/tests)
 
+- **`getAuthHeader()` regresa un STRING ("Bearer xxx"), nunca un objeto —
+  pasarlo directo o con spread como `headers` rompe el fetch EN SILENCIO**
+  (punto 550, giro "materiaprima", 28-29 dic 2026, encontrado solo con
+  clics reales en navegador, nunca por `node --check` ni Jest): el
+  patrón correcto, ya usado en TODO el código viejo de `admin.js`, es
+  `headers: { Authorization: getAuthHeader() }` — escribir
+  `headers: getAuthHeader()` (string crudo) o
+  `headers: { ...getAuthHeader(), 'Content-Type': ... }` (spread de un
+  string, itera sus caracteres como `{0:'B',1:'e',...}`) hace que
+  `fetch()` lance `TypeError: Failed to execute 'fetch' ... headers
+  property ... not of type record<ByteString,ByteString>` — atrapado
+  por el propio `try/catch` de la función, así que el síntoma nunca es
+  un error visible: es una lista que se queda vacía o un botón
+  "Agregar" que no hace nada, sin ningún mensaje. Esta sesión escribió
+  el bug 13 VECES seguidas (9 con el string directo, 4 con spread) en
+  funciones nuevas — incluidas 2 del punto 549 (Refaccionaria:
+  compatibilidad vehicular y devoluciones) que llevaban desde esa sesión
+  sin detectarse porque nunca se probaron en navegador real, solo con
+  Jest (que mockea `fetch` a través de supertest contra el servidor, no
+  contra el navegador — nunca iba a atrapar esto). Antes de dar por
+  bueno un `fetch(...)` nuevo en `admin.js`, copiar literalmente un
+  `authHeader`/`getAuthHeader()` ya usado cerca (`grep -n "Authorization:
+  getAuthHeader()"` para ver el patrón real), y verificar con clics
+  reales en el navegador — nunca asumir que "compila y pasa Jest" basta
+  para una llamada de red del lado del cliente.
+- **`pedidos.tipo` ('cotizacion'/'pedido') y los campos nuevos de
+  "pedido especial a proveedor" (`proveedor_pedido`/
+  `fecha_estimada_llegada`, giro Refaccionaria, punto 549) son DOS EJES
+  ORTOGONALES, nunca el mismo concepto**: `tipo` es el eje de compromiso
+  del CLIENTE (¿ya aceptó pagar, o sigue cotizando?); los campos nuevos
+  son el eje de backorder al PROVEEDOR (¿esta pieza hay que pedirla
+  porque no hay stock?). Un mismo pedido puede ser `tipo='pedido'` (el
+  cliente ya se comprometió) Y tener `proveedor_pedido` lleno (porque
+  además hay que esperar a que llegue la pieza) — nunca asumir que
+  agregar un estado a uno de los dos ejes debería fusionarse con el otro,
+  ni reusar `tipo` para representar "está en camino del proveedor".
 - **`backend/server.js` también tiene el `adminCredencialesLimiter`
   montado GLOBAL sobre `/api/admin`, mismo bug-shape ya documentado para
   `control/server.js`** (punto 546, 24 dic 2026, encontrado en prueba de
@@ -239,12 +275,18 @@ usado en todo este repo hasta hoy) cuenta como prueba de
   fallidos" (confirmado real: 0% error a 60 simultáneas, 32% a 100, 57% a
   150, 72% a 300 — la latencia de las que sí pasan nunca sube de ~1.7s,
   descartando que sea un problema de capacidad/CPU). Una vez disparado,
-  ESE tenant queda bloqueado 15 minutos completos. Mismo criterio de fix
-  que ya aplica para `control/server.js`: restringir el limiter solo a
-  las rutas reales de login/credenciales, nunca montarlo global sobre todo
-  `/api/admin` — **no corregido todavía en `backend/`**, pendiente de
-  aprobación explícita del usuario por ser un cambio de ámbito de un rate
-  limiter de seguridad.
+  ESE tenant queda bloqueado 15 minutos completos. **Ya corregido y
+  desplegado (punto 547, mismo día)**: `saltarCredencialesLimiterSiBearer()`
+  (`backend/server.js`, montada en `app.use('/api/admin', ...)` en vez
+  del limiter directo) salta `adminCredencialesLimiter` por completo
+  cuando la petición trae `Authorization: Bearer` válido — Basic Auth
+  sigue exactamente igual de protegido. Verificado real post-deploy:
+  mismo tenant, 550 simultáneas → 0% error; 1000 → el único error que
+  queda es el tope INTENCIONAL de `adminApiLimiter` (600/15min), no el
+  bug. `control/server.js` **sigue sin este mismo fix** (fuera de
+  alcance de este punto, nunca se tocó) — si una prueba de carga futura
+  encuentra el mismo síntoma contra `/control`, aplicar el mismo patrón
+  ahí.
 - **Cualquier `scryptSync()`/hash costoso que corra en CADA petición de
   Basic Auth hace que medir capacidad con Basic Auth en loop sea medir
   "logins por segundo", no "transacciones por segundo"** (punto 546): un

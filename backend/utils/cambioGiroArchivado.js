@@ -10,7 +10,15 @@
 // `archivado_giro_en` (estado DISTINTO del soft-delete manual y del
 // archivado mensual, ver backend/db.js) para que el job de
 // cambioGiroArchivo.js (Segmento a) lo purgue de verdad al año si nadie
-// restaura antes.
+// restaura antes. Desde el giro "refaccionaria" son 5 tablas, no 3 —
+// compatibilidad_vehiculo/devoluciones se sumaron a TABLAS_ARCHIVABLES
+// sin tocar esta función (genérica por diseño). Desde "materiaprima"
+// (punto en curso) son 7 — lotes_inventario/precios_volumen se suman
+// igual, sin tocar nada de esta lógica. `pedido_productos` NO se agrega
+// aquí a propósito: su padre, `pedidos`, nunca estuvo en esta lista (los
+// pedidos/cotizaciones son genéricos entre giros, nunca se archivan al
+// cambiar de giro) — archivar al hijo sin archivar al padre dejaría un
+// estado inconsistente (línea archivada colgando de un pedido activo).
 //
 // Nota de alcance, sin resolver todavía (reportado, no decidido en
 // silencio): la especificación cubre UN solo swap de giro. Si un tenant
@@ -24,7 +32,15 @@
 
 const { obtenerPoolControl } = require('../db');
 
-const TABLAS_ARCHIVABLES = ['productos', 'ordenes_compra', 'movimientos_inventario'];
+const TABLAS_ARCHIVABLES = [
+  'productos',
+  'ordenes_compra',
+  'movimientos_inventario',
+  'compatibilidad_vehiculo',
+  'devoluciones',
+  'lotes_inventario',
+  'precios_volumen',
+];
 
 class ErrorArchivoGiroYaPendiente extends Error {
   constructor() {

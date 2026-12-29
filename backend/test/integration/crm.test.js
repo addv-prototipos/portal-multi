@@ -25,6 +25,17 @@ const { hashPassword } = require('../../utils/authUsuario');
 const { invalidarCacheTenant } = require('../../utils/tenantContext');
 const app = require('../../server');
 
+// Fecha relativa a "hoy" (no un string fijo) para que el umbral real de
+// diasInactividad > 30 de calcularSegmentoContactoCrm() no se vuelva
+// obsoleto con el paso del calendario (bug real detectado 2026-12-28:
+// un fixture fijo en 2026-11-21 pasaba de 'recurrente' a 'en_riesgo' en
+// cuanto "hoy" avanzó más de 30 días desde esa fecha).
+function hace(dias) {
+  const d = new Date(Date.now() - dias * 24 * 60 * 60 * 1000);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
 function tenantFila(extra = {}) {
   return {
     id: 1,
@@ -107,8 +118,8 @@ describe('CRM: GET /api/admin/crm/contactos', () => {
         {
           id: 1, rfc: 'GOMJ800101ABC', nombre: 'Gómez Mayorista', email: 'gomez@example.com',
           telefono: '3312345678', creado_en: '2025-01-10 09:00:00', activo: 1,
-          total_pedidos: 6, ultima_actividad_pedido: '2026-11-20 10:00:00',
-          total_ventas: 5, valor_total: '12500.00', ultima_venta: '2026-11-21 10:00:00',
+          total_pedidos: 6, ultima_actividad_pedido: hace(5),
+          total_ventas: 5, valor_total: '12500.00', ultima_venta: hace(4),
         },
         // Cliente nunca ha comprado nada — segmento 'nuevo', sin RFC real
         // (SINFISCAL-*) — identificador debe salir null, nombre cae a email.

@@ -45,10 +45,10 @@ function derivarInfraTenant() {
   };
 }
 
-// Mismos 7 valores que el ENUM de `tenants.modo_venta`
+// Mismos 9 valores que el ENUM de `tenants.modo_venta`
 // (control/scripts/ensureSchema.js) — repetido aquí a propósito en vez de
 // importar el esquema (este archivo no depende de ensureSchema.js).
-const MODOS_VENTA_VALIDOS = ['producto', 'servicio', 'farmacia', 'abarrotes', 'eventos', 'salon', 'bebidas'];
+const MODOS_VENTA_VALIDOS = ['producto', 'servicio', 'farmacia', 'abarrotes', 'eventos', 'salon', 'bebidas', 'refaccionaria', 'materiaprima'];
 
 function normalizarDatosBase(datos = {}) {
   const normalizado = {};

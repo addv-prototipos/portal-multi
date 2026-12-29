@@ -5710,7 +5710,7 @@ async function llamarControlInterno(ruta, body) {
 // separados, sin código compartido (mismo criterio que el resto del
 // proyecto). Disparado desde el asistente de ayuda de /admin ("¿Puedo
 // cambiar el tipo de vista de Registrar venta?").
-const MODOS_VENTA_VALIDOS_ADMIN = ['producto', 'servicio', 'farmacia', 'abarrotes', 'eventos', 'salon', 'bebidas'];
+const MODOS_VENTA_VALIDOS_ADMIN = ['producto', 'servicio', 'farmacia', 'abarrotes', 'eventos', 'salon', 'bebidas', 'refaccionaria', 'materiaprima'];
 
 // Cambio de giro con archivado (Segmento e): el estado real de "hay un
 // archivo pendiente de un swap anterior" vive en `control_tenants.tenants`
@@ -9479,6 +9479,120 @@ app.put(
   })
 );
 
+// Devolución/garantía (Arquitectura A, modo "refaccionaria", punto en
+// curso): ligada a la VENTA original (nunca un ajuste de inventario
+// suelto) — guardada aparte en `devoluciones` para reporte/auditoría
+// real. A propósito NO toca `monto_cobrado`/`estado_pago` de la venta
+// original: el reembolso real (efectivo, tarjeta, nota de crédito) varía
+// demasiado para forzar un único criterio contable aquí — `monto_reembolso`
+// queda guardado solo para reporte, el ajuste de caja/CxC lo hace el
+// admin por su cuenta con los mecanismos que ya existen. Si hay producto
+// de inventario ligado, SÍ repone el stock de verdad vía
+// registrarMovimiento('devolucion_cliente') — atómico, a prueba de
+// concurrencia, mismo motor que cualquier otra entrada de inventario.
+app.post(
+  '/api/admin/ordenes-compra/:id/devolucion',
+  adminApiLimiter,
+  requiereFeature('ventasHabilitado'),
+  requireAdminAuth,
+  requireAdminArea('administrador', 'ventas'),
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: 'Identificador inválido.' });
+
+    const [filas] = await pool.query(
+      'SELECT id, numero_compra FROM ordenes_compra WHERE id = ? AND eliminado_en IS NULL LIMIT 1',
+      [id]
+    );
+    if (filas.length === 0) return res.status(404).json({ error: 'Venta no encontrada.' });
+
+    const body = req.body || {};
+    const cantidad = Number(body.cantidad);
+    if (!Number.isFinite(cantidad) || cantidad <= 0) {
+      return res.status(400).json({ error: 'La cantidad debe ser un número mayor a cero.' });
+    }
+    const motivo = sanitizeText(body.motivo, 255);
+    if (!motivo) return res.status(400).json({ error: 'El motivo de la devolución es obligatorio.' });
+    const resolucionesValidas = new Set(['reembolso', 'cambio', 'reparacion']);
+    const resolucion = resolucionesValidas.has(body.resolucion) ? body.resolucion : 'reembolso';
+    let montoReembolso = null;
+    if (resolucion === 'reembolso' && body.monto_reembolso !== undefined && body.monto_reembolso !== null && body.monto_reembolso !== '') {
+      montoReembolso = Number(body.monto_reembolso);
+      if (!Number.isFinite(montoReembolso) || montoReembolso < 0) {
+        return res.status(400).json({ error: 'El monto de reembolso no es válido.' });
+      }
+    }
+
+    let productoId = null;
+    if (body.producto_id !== undefined && body.producto_id !== null && body.producto_id !== '') {
+      productoId = Number(body.producto_id);
+      if (!Number.isInteger(productoId) || productoId <= 0) {
+        return res.status(400).json({ error: 'Producto inválido.' });
+      }
+      const [[productoExiste]] = await pool.query(
+        'SELECT id FROM productos WHERE id = ? AND tipo = ? AND eliminado_en IS NULL',
+        [productoId, 'producto']
+      );
+      if (!productoExiste) return res.status(400).json({ error: 'Ese producto no existe o es un servicio (no aplica reponer stock).' });
+
+      const almacenId = await obtenerAlmacenDefectoId();
+      const resultadoMov = await registrarMovimiento({
+        productoId,
+        almacenId,
+        tipo: 'devolucion_cliente',
+        cantidad,
+        motivo: `Devolución de la venta ${filas[0].numero_compra}: ${motivo}`,
+        usuario: req.adminUser || null,
+        documentoOrigen: filas[0].numero_compra,
+      });
+      if (resultadoMov.error) {
+        return res.status(400).json({ error: resultadoMov.mensaje || 'No se pudo reponer el inventario.' });
+      }
+    }
+
+    const ahora = new Date();
+    ahora.setMilliseconds(0);
+    const [resultado] = await pool.query(
+      `INSERT INTO devoluciones
+        (numero_devolucion, orden_compra_id, producto_id, cantidad, motivo, resolucion, monto_reembolso, creado_por, creado_en)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [folioTemporalUnico(), id, productoId, cantidad, motivo, resolucion, montoReembolso, req.adminUser || null, ahora]
+    );
+    const numeroDevolucion = generarFolioDevolucion(resultado.insertId);
+    await pool.query('UPDATE devoluciones SET numero_devolucion = ? WHERE id = ?', [numeroDevolucion, resultado.insertId]);
+
+    res.status(201).json({
+      ok: true,
+      id: resultado.insertId,
+      numero_devolucion: numeroDevolucion,
+      mensaje: 'Devolución registrada correctamente.',
+    });
+  })
+);
+
+// Historial de devoluciones de UNA venta — para mostrarlo en su detalle.
+app.get(
+  '/api/admin/ordenes-compra/:id/devolucion',
+  adminApiLimiter,
+  requiereFeature('ventasHabilitado'),
+  requireAdminAuth,
+  requireAdminArea('administrador', 'ventas'),
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: 'Identificador inválido.' });
+    const [filas] = await pool.query(
+      `SELECT d.id, d.numero_devolucion, d.producto_id, p.nombre AS producto_nombre, d.cantidad, d.motivo,
+              d.resolucion, d.monto_reembolso, d.creado_por, d.creado_en
+         FROM devoluciones d
+         LEFT JOIN productos p ON p.id = d.producto_id
+        WHERE d.orden_compra_id = ?
+        ORDER BY d.creado_en DESC`,
+      [id]
+    );
+    res.json({ devoluciones: filas });
+  })
+);
+
 // Promociones (punto en curso): el admin escribe y envía un mensaje a
 // TODOS los clientes del tenant — broadcast únicamente, sin segmentar
 // por cliente (decisión explícita del usuario). Solo administrador/super
@@ -10419,6 +10533,10 @@ function generarNumeroPedido(id) {
   return `PED-${String(id).padStart(6, '0')}`;
 }
 
+function generarFolioDevolucion(id) {
+  return `DEV-${String(id).padStart(6, '0')}`;
+}
+
 // Punto 508, Segmento 3: registra CADA cambio de etapa — es lo único que
 // permite calcular después un promedio REAL de tiempo por etapa/ciclo
 // completo (ver GET /api/admin/pedidos/reportes/resumen), en vez de solo
@@ -10448,6 +10566,8 @@ function filaPedidoPublica(p) {
     producto_cantidad: p.producto_cantidad,
     producto_sku: p.producto_sku,
     producto_nombre: p.producto_nombre,
+    proveedor_pedido: p.proveedor_pedido,
+    fecha_estimada_llegada: p.fecha_estimada_llegada,
     estado: p.estado,
     estado_actualizado_en: p.estado_actualizado_en,
     motivo_cancelacion: p.motivo_cancelacion,
@@ -10527,8 +10647,32 @@ async function validarDatosPedido(body) {
       return { error: 'El producto seleccionado ya no existe.' };
     }
     productoId = producto.id;
+    // Arquitectura A, modo "materiaprima" (punto en curso): "pedido
+    // mínimo" — alcance acotado a Pedidos (no a Ventas, ver análisis de
+    // compatibilidad), decisión explícita para no tocar la validación ya
+    // probada de ordenes_compra/orden_productos.
+    if (producto.cantidad_minima_pedido !== null && producto.cantidad_minima_pedido !== undefined) {
+      const minimo = Number(producto.cantidad_minima_pedido);
+      if (productoCantidad < minimo) {
+        return { error: `La cantidad mínima de pedido para este producto es ${minimo}.` };
+      }
+    }
   }
-  return { tipo, concepto, cantidad, descuentoPorcentaje, email, nombreClienteManual, productoId, productoCantidad };
+  // Arquitectura A, modo "refaccionaria" (punto en curso): "pedido
+  // especial a proveedor" — eje DISTINTO de `tipo` (ver la nota en
+  // backend/db.js, migración de estas 2 columnas). Ambos opcionales, para
+  // cualquier giro, no solo refaccionaria.
+  const proveedorPedido = sanitizeText(body.proveedor_pedido, 200) || null;
+  let fechaEstimadaLlegada = null;
+  if (body.fecha_estimada_llegada) {
+    const texto = String(body.fecha_estimada_llegada).trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(texto)) {
+      return { error: 'Fecha estimada de llegada inválida.' };
+    }
+    fechaEstimadaLlegada = texto;
+  }
+
+  return { tipo, concepto, cantidad, descuentoPorcentaje, email, nombreClienteManual, productoId, productoCantidad, proveedorPedido, fechaEstimadaLlegada };
 }
 
 // Crea un pedido — siempre nace en la columna "Pedido".
@@ -10549,9 +10693,9 @@ app.post(
     const creadoPor = resolverCreadoPorVenta(req);
     const [resultado] = await pool.query(
       `INSERT INTO pedidos
-        (numero_pedido, tipo, concepto, cantidad, descuento_porcentaje, email, nombre_cliente_manual, producto_id, producto_cantidad, estado, estado_actualizado_en, creado_por, creado_en, actualizado_en)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pedido', ?, ?, ?, ?)`,
-      [folioTemporalUnico(), datos.tipo, datos.concepto, datos.cantidad, datos.descuentoPorcentaje, datos.email, datos.nombreClienteManual, datos.productoId, datos.productoCantidad, ahora, creadoPor, ahora, ahora]
+        (numero_pedido, tipo, concepto, cantidad, descuento_porcentaje, email, nombre_cliente_manual, producto_id, producto_cantidad, proveedor_pedido, fecha_estimada_llegada, estado, estado_actualizado_en, creado_por, creado_en, actualizado_en)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pedido', ?, ?, ?, ?)`,
+      [folioTemporalUnico(), datos.tipo, datos.concepto, datos.cantidad, datos.descuentoPorcentaje, datos.email, datos.nombreClienteManual, datos.productoId, datos.productoCantidad, datos.proveedorPedido, datos.fechaEstimadaLlegada, ahora, creadoPor, ahora, ahora]
     );
     const numeroPedido = generarNumeroPedido(resultado.insertId);
     await pool.query('UPDATE pedidos SET numero_pedido = ? WHERE id = ?', [numeroPedido, resultado.insertId]);
@@ -10568,6 +10712,8 @@ app.post(
       nombre_cliente_manual: datos.nombreClienteManual,
       producto_id: datos.productoId,
       producto_cantidad: datos.productoCantidad,
+      proveedor_pedido: datos.proveedorPedido,
+      fecha_estimada_llegada: datos.fechaEstimadaLlegada,
       estado: 'pedido',
       vendedor: creadoPor,
       mensaje: 'Pedido registrado correctamente.',
@@ -10604,6 +10750,7 @@ app.get(
     const [pedidos] = await pool.query(
       `SELECT pe.id, pe.numero_pedido, pe.tipo, pe.concepto, pe.cantidad, pe.descuento_porcentaje, pe.email, pe.nombre_cliente_manual,
               pe.producto_id, pe.producto_cantidad, p.sku AS producto_sku, p.nombre AS producto_nombre,
+              pe.proveedor_pedido, pe.fecha_estimada_llegada,
               pe.estado, pe.estado_actualizado_en, pe.motivo_cancelacion,
               pe.convertido_a_orden_id, pe.convertido_en, pe.creado_por, pe.creado_en
          FROM pedidos pe
@@ -10776,6 +10923,114 @@ app.get(
   })
 );
 
+// Líneas EXTRA de un pedido/cotización (Arquitectura A, modo
+// "materiaprima"): cierra el hueco real de "hoy Pedidos solo guarda 1
+// producto por fila" — ADITIVO (ver comentario de la tabla en
+// backend/db.js), nunca reemplaza concepto/producto_id/producto_cantidad
+// que ya existen. Mismos perfiles/candados que el resto de Pedidos.
+app.get(
+  '/api/admin/pedidos/:id/productos',
+  adminApiLimiter,
+  requiereFeature('ventasHabilitado'),
+  requiereFeature('inventariosHabilitado'),
+  requiereFeature('pedidosHabilitado'),
+  requireAdminAuth,
+  requireAdminArea('administrador', 'ventas'),
+  asyncHandler(async (req, res) => {
+    const pedidoId = Number(req.params.id);
+    if (!Number.isInteger(pedidoId)) return res.status(400).json({ error: 'Identificador inválido.' });
+    const [filas] = await pool.query(
+      `SELECT pp.id, pp.producto_id, pp.descripcion, pp.cantidad, p.nombre AS producto_nombre
+         FROM pedido_productos pp
+         LEFT JOIN productos p ON p.id = pp.producto_id
+        WHERE pp.pedido_id = ?
+        ORDER BY pp.id ASC`,
+      [pedidoId]
+    );
+    res.json({
+      productos: filas.map((f) => ({
+        id: f.id,
+        producto_id: f.producto_id,
+        producto_nombre: f.producto_nombre,
+        descripcion: f.descripcion,
+        cantidad: Number(f.cantidad),
+      })),
+    });
+  })
+);
+
+app.post(
+  '/api/admin/pedidos/:id/productos',
+  adminApiLimiter,
+  requiereFeature('ventasHabilitado'),
+  requiereFeature('inventariosHabilitado'),
+  requiereFeature('pedidosHabilitado'),
+  requireAdminAuth,
+  requireAdminArea('administrador', 'ventas'),
+  asyncHandler(async (req, res) => {
+    const pedidoId = Number(req.params.id);
+    if (!Number.isInteger(pedidoId)) return res.status(400).json({ error: 'Identificador inválido.' });
+    const [filas] = await pool.query('SELECT estado FROM pedidos WHERE id = ? AND eliminado_en IS NULL', [pedidoId]);
+    const pedido = filas[0];
+    if (!pedido) return res.status(404).json({ error: 'Pedido no encontrado.' });
+    if (pedido.estado === 'entregado' || pedido.estado === 'cancelado') {
+      return res.status(409).json({ error: 'Este pedido ya se cerró y no se le pueden agregar líneas.' });
+    }
+
+    const body = req.body || {};
+    const descripcion = sanitizeText(body.descripcion, 255);
+    if (!descripcion) {
+      return res.status(400).json({ error: 'La descripción de la línea es obligatoria.' });
+    }
+    const cantidad = Number(body.cantidad);
+    if (!Number.isFinite(cantidad) || cantidad <= 0) {
+      return res.status(400).json({ error: 'La cantidad debe ser un número mayor a cero.' });
+    }
+    let productoId = null;
+    if (body.producto_id !== undefined && body.producto_id !== null && body.producto_id !== '') {
+      const idCandidato = Number(body.producto_id);
+      if (!Number.isInteger(idCandidato)) {
+        return res.status(400).json({ error: 'Producto inválido.' });
+      }
+      const producto = await obtenerProductoPorId(idCandidato);
+      if (!producto) return res.status(400).json({ error: 'El producto seleccionado ya no existe.' });
+      productoId = producto.id;
+    }
+
+    const [resultado] = await pool.query(
+      `INSERT INTO pedido_productos (pedido_id, producto_id, descripcion, cantidad, creado_en)
+       VALUES (?, ?, ?, ?, ?)`,
+      [pedidoId, productoId, descripcion, cantidad, new Date()]
+    );
+    res.status(201).json({ ok: true, id: resultado.insertId });
+  })
+);
+
+app.delete(
+  '/api/admin/pedidos/:id/productos/:lineaId',
+  adminApiLimiter,
+  requiereFeature('ventasHabilitado'),
+  requiereFeature('inventariosHabilitado'),
+  requiereFeature('pedidosHabilitado'),
+  requireAdminAuth,
+  requireAdminArea('administrador', 'ventas'),
+  asyncHandler(async (req, res) => {
+    const pedidoId = Number(req.params.id);
+    const lineaId = Number(req.params.lineaId);
+    if (!Number.isInteger(pedidoId) || !Number.isInteger(lineaId)) {
+      return res.status(400).json({ error: 'Parámetros inválidos.' });
+    }
+    const [resultado] = await pool.query(
+      'DELETE FROM pedido_productos WHERE id = ? AND pedido_id = ?',
+      [lineaId, pedidoId]
+    );
+    if (resultado.affectedRows === 0) {
+      return res.status(404).json({ error: 'Esa línea no existe para este pedido.' });
+    }
+    res.json({ ok: true });
+  })
+);
+
 // Edita un pedido todavía abierto (no entregado/cancelado) — una
 // cotización puede ajustarse antes de concretarse; una vez cerrado, el
 // registro queda fijo (igual criterio que ordenes_compra, que tampoco
@@ -10807,9 +11062,9 @@ app.put(
     await pool.query(
       `UPDATE pedidos
           SET concepto = ?, cantidad = ?, descuento_porcentaje = ?, email = ?, nombre_cliente_manual = ?,
-              producto_id = ?, producto_cantidad = ?, actualizado_en = ?, tipo = ?
+              producto_id = ?, producto_cantidad = ?, proveedor_pedido = ?, fecha_estimada_llegada = ?, actualizado_en = ?, tipo = ?
         WHERE id = ?`,
-      [datos.concepto, datos.cantidad, datos.descuentoPorcentaje, datos.email, datos.nombreClienteManual, datos.productoId, datos.productoCantidad, ahora, datos.tipo, id]
+      [datos.concepto, datos.cantidad, datos.descuentoPorcentaje, datos.email, datos.nombreClienteManual, datos.productoId, datos.productoCantidad, datos.proveedorPedido, datos.fechaEstimadaLlegada, ahora, datos.tipo, id]
     );
     res.json({ ok: true });
   })
@@ -12190,9 +12445,12 @@ function formatearProducto(p, existenciaDisponible, prefijoRuta) {
     punto_reorden: p.punto_reorden === null ? null : Number(p.punto_reorden),
     estado: p.estado,
     proveedor_principal: p.proveedor_principal,
+    marca: p.marca,
     fecha_expiracion: p.fecha_expiracion || null,
     requiere_receta: Boolean(p.requiere_receta),
     vendido_por_peso: Boolean(p.vendido_por_peso),
+    usa_lotes: Boolean(p.usa_lotes),
+    cantidad_minima_pedido: p.cantidad_minima_pedido === null || p.cantidad_minima_pedido === undefined ? null : Number(p.cantidad_minima_pedido),
     notas: p.notas,
     // Datos migrados por el importador masivo (§34.4) que todavía no tienen
     // campo formal — nunca participa en lógica de negocio, solo consulta.
@@ -12343,6 +12601,7 @@ async function validarCuerpoProducto(req, res, idExcluir = null) {
   }
 
   const proveedorPrincipal = sanitizeText(body.proveedor_principal, 200) || null;
+  const marca = sanitizeText(body.marca, 100) || null;
   const notas = sanitizeTextoLibre(body.notas, 2000) || null;
 
   // Punto 213: fecha de expiración opcional, POR PRODUCTO — nunca aplica
@@ -12376,6 +12635,19 @@ async function validarCuerpoProducto(req, res, idExcluir = null) {
   // viven en el catálogo para cualquier tenant.
   const requiereReceta = tipo === 'producto' && (body.requiere_receta === true || body.requiere_receta === 'true');
   const vendidoPorPeso = tipo === 'producto' && (body.vendido_por_peso === true || body.vendido_por_peso === 'true');
+  // Arquitectura A, modo "materiaprima" (punto en curso): mismo criterio
+  // que requiereReceta/vendidoPorPeso arriba — solo aplica a producto
+  // físico, vive en el catálogo para cualquier tenant/giro.
+  const usaLotes = tipo === 'producto' && (body.usa_lotes === true || body.usa_lotes === 'true');
+  let cantidadMinimaPedido = null;
+  if (tipo === 'producto' && body.cantidad_minima_pedido !== undefined && body.cantidad_minima_pedido !== null && body.cantidad_minima_pedido !== '') {
+    const minimo = Number(body.cantidad_minima_pedido);
+    if (!Number.isFinite(minimo) || minimo <= 0) {
+      res.status(400).json({ error: 'La cantidad mínima de pedido debe ser un número mayor a cero.' });
+      return null;
+    }
+    cantidadMinimaPedido = minimo;
+  }
 
   return {
     nombre,
@@ -12392,10 +12664,13 @@ async function validarCuerpoProducto(req, res, idExcluir = null) {
     puntoReorden,
     estado,
     proveedorPrincipal,
+    marca,
     fechaExpiracion,
     notas,
     requiereReceta,
     vendidoPorPeso,
+    usaLotes,
+    cantidadMinimaPedido,
   };
 }
 
@@ -12428,8 +12703,8 @@ app.get(
     const busqueda = typeof req.query.busqueda === 'string' ? req.query.busqueda.trim() : '';
     if (busqueda) {
       const patron = `%${busqueda}%`;
-      condiciones.push('(p.nombre LIKE ? OR p.sku LIKE ? OR p.codigo_barras LIKE ? OR p.proveedor_principal LIKE ?)');
-      params.push(patron, patron, patron, patron);
+      condiciones.push('(p.nombre LIKE ? OR p.sku LIKE ? OR p.codigo_barras LIKE ? OR p.proveedor_principal LIKE ? OR p.marca LIKE ?)');
+      params.push(patron, patron, patron, patron, patron);
     }
     // Punto 213: alimenta la ventana emergente del indicador "Por vencer"
     // del dashboard — mismo umbral (UMBRAL_POR_VENCER_DIAS) y mismas
@@ -12505,13 +12780,13 @@ app.post(
       `INSERT INTO productos
         (sku, codigo_barras, nombre, categoria_id, unidad_id, tipo, moneda, costo, precio,
          stock_minimo, stock_maximo, punto_reorden, estado, proveedor_principal, fecha_expiracion, notas,
-         creado_en, actualizado_en, requiere_receta, vendido_por_peso)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         creado_en, actualizado_en, requiere_receta, vendido_por_peso, marca, usa_lotes, cantidad_minima_pedido)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         datos.sku, datos.codigoBarras, datos.nombre, datos.categoriaId, datos.unidadId, datos.tipo, datos.moneda,
         datos.costo, datos.precio, datos.stockMinimo, datos.stockMaximo, datos.puntoReorden,
         datos.estado, datos.proveedorPrincipal, datos.fechaExpiracion, datos.notas, ahora, ahora,
-        datos.requiereReceta, datos.vendidoPorPeso,
+        datos.requiereReceta, datos.vendidoPorPeso, datos.marca, datos.usaLotes, datos.cantidadMinimaPedido,
       ]
     );
 
@@ -12538,18 +12813,26 @@ app.get(
     const almacenId = await obtenerAlmacenDefectoId();
     const patron = `%${termino}%`;
     const prefijoRuta = req.tenant ? `/${req.tenant.slug}` : '';
+    // Arquitectura A, modo "refaccionaria" (punto en curso): además de
+    // nombre/sku/código de barras, el buscador de Ventas también debe
+    // encontrar una pieza por vehículo ("Sentra", "Nissan 2016") — JOIN a
+    // compatibilidad_vehiculo (solo filas activas, nunca archivadas por un
+    // cambio de giro previo) con DISTINCT para no duplicar un producto que
+    // tenga varias filas de compatibilidad que matcheen el mismo término.
     const [filas] = await pool.query(
-      `SELECT p.id, p.sku, p.nombre, p.codigo_barras, p.precio, p.tipo, p.imagen_thumb_key, p.imagen_actualizada_en, e.disponible,
+      `SELECT DISTINCT p.id, p.sku, p.nombre, p.codigo_barras, p.precio, p.tipo, p.marca, p.imagen_thumb_key, p.imagen_actualizada_en, e.disponible,
               um.nombre AS unidad_nombre, um.abreviatura AS unidad_abreviatura, um.permite_decimales,
               p.requiere_receta, p.vendido_por_peso, p.fecha_expiracion
          FROM productos p
          LEFT JOIN existencias e ON e.producto_id = p.id AND e.almacen_id = ?
          JOIN unidades_medida um ON um.id = p.unidad_id
+         LEFT JOIN compatibilidad_vehiculo cv ON cv.producto_id = p.id AND cv.archivado_giro_en IS NULL
         WHERE p.eliminado_en IS NULL AND p.estado = 'activo'
-          AND (p.nombre LIKE ? OR p.sku LIKE ? OR p.codigo_barras = ?)
+          AND (p.nombre LIKE ? OR p.sku LIKE ? OR p.codigo_barras = ? OR p.marca LIKE ?
+               OR cv.marca_vehiculo LIKE ? OR cv.modelo LIKE ?)
         ORDER BY p.nombre ASC
         LIMIT 15`,
-      [almacenId, patron, patron, termino]
+      [almacenId, patron, patron, termino, patron, patron, patron]
     );
     res.json({
       productos: filas.map((p) => ({
@@ -12559,6 +12842,7 @@ app.get(
         codigo_barras: p.codigo_barras,
         precio: p.precio === null ? null : Number(p.precio),
         tipo: p.tipo,
+        marca: p.marca,
         disponible: p.disponible === null ? 0 : Number(p.disponible),
         // Punto 175: la unidad de medida del producto decide si la
         // cantidad en Ventas admite decimales o exige entero.
@@ -12576,6 +12860,238 @@ app.get(
           : null,
       })),
     });
+  })
+);
+
+// Compatibilidad vehicular (Arquitectura A, modo "refaccionaria"): CRUD
+// simple de filas ligadas a un producto. Gateado por los mismos perfiles
+// que el resto de Inventarios — no hay un flag de plan nuevo, es parte
+// del mismo módulo inventariosHabilitado ya existente.
+app.get(
+  '/api/admin/inventarios/productos/:id/compatibilidad',
+  adminApiLimiter,
+  requiereFeature('inventariosHabilitado'),
+  requireAdminAuth,
+  requireAdminArea('administrador', 'ventas', 'inventario'),
+  requireInventarioActivo,
+  asyncHandler(async (req, res) => {
+    const productoId = Number(req.params.id);
+    if (!Number.isInteger(productoId) || productoId <= 0) {
+      return res.status(400).json({ error: 'Producto inválido.' });
+    }
+    const [filas] = await pool.query(
+      `SELECT id, marca_vehiculo, modelo, anio_desde, anio_hasta, notas
+         FROM compatibilidad_vehiculo
+        WHERE producto_id = ? AND archivado_giro_en IS NULL
+        ORDER BY marca_vehiculo ASC, modelo ASC`,
+      [productoId]
+    );
+    res.json({ compatibilidad: filas });
+  })
+);
+
+app.post(
+  '/api/admin/inventarios/productos/:id/compatibilidad',
+  adminApiLimiter,
+  requiereFeature('inventariosHabilitado'),
+  requireAdminAuth,
+  requireAdminArea('administrador', 'inventario'),
+  requireInventarioActivo,
+  asyncHandler(async (req, res) => {
+    const productoId = Number(req.params.id);
+    if (!Number.isInteger(productoId) || productoId <= 0) {
+      return res.status(400).json({ error: 'Producto inválido.' });
+    }
+    const [[existe]] = await pool.query(
+      'SELECT id FROM productos WHERE id = ? AND eliminado_en IS NULL',
+      [productoId]
+    );
+    if (!existe) return res.status(404).json({ error: 'Producto no encontrado.' });
+
+    const body = req.body || {};
+    const marcaVehiculo = sanitizeText(body.marca_vehiculo, 80);
+    const modelo = sanitizeText(body.modelo, 80);
+    if (!marcaVehiculo || !modelo) {
+      return res.status(400).json({ error: 'Marca y modelo del vehículo son obligatorios.' });
+    }
+    const anioDesde = body.anio_desde === '' || body.anio_desde === undefined || body.anio_desde === null
+      ? null : Number(body.anio_desde);
+    const anioHasta = body.anio_hasta === '' || body.anio_hasta === undefined || body.anio_hasta === null
+      ? null : Number(body.anio_hasta);
+    if ((anioDesde !== null && !Number.isInteger(anioDesde)) || (anioHasta !== null && !Number.isInteger(anioHasta))) {
+      return res.status(400).json({ error: 'Año inválido.' });
+    }
+    if (anioDesde !== null && anioHasta !== null && anioDesde > anioHasta) {
+      return res.status(400).json({ error: 'El año "desde" no puede ser mayor al año "hasta".' });
+    }
+    const notas = sanitizeText(body.notas, 255) || null;
+
+    const [resultado] = await pool.query(
+      `INSERT INTO compatibilidad_vehiculo (producto_id, marca_vehiculo, modelo, anio_desde, anio_hasta, notas, creado_en)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [productoId, marcaVehiculo, modelo, anioDesde, anioHasta, notas, new Date()]
+    );
+    res.status(201).json({ ok: true, id: resultado.insertId });
+  })
+);
+
+app.delete(
+  '/api/admin/inventarios/productos/:id/compatibilidad/:compatibilidadId',
+  adminApiLimiter,
+  requiereFeature('inventariosHabilitado'),
+  requireAdminAuth,
+  requireAdminArea('administrador', 'inventario'),
+  requireInventarioActivo,
+  asyncHandler(async (req, res) => {
+    const productoId = Number(req.params.id);
+    const compatibilidadId = Number(req.params.compatibilidadId);
+    if (!Number.isInteger(productoId) || !Number.isInteger(compatibilidadId)) {
+      return res.status(400).json({ error: 'Parámetros inválidos.' });
+    }
+    // WHERE con ambos ids (no solo el id de la fila) — un admin nunca
+    // debe poder borrar una fila de compatibilidad de un producto que no
+    // es el que tiene abierto en el modal solo adivinando el id.
+    const [resultado] = await pool.query(
+      'DELETE FROM compatibilidad_vehiculo WHERE id = ? AND producto_id = ?',
+      [compatibilidadId, productoId]
+    );
+    if (resultado.affectedRows === 0) {
+      return res.status(404).json({ error: 'Esa compatibilidad no existe para este producto.' });
+    }
+    res.json({ ok: true });
+  })
+);
+
+// Lotes (Arquitectura A, modo "materiaprima"): SOLO lectura — nunca se
+// crean/editan a mano desde aquí, `registrarMovimiento()` los mantiene
+// como efecto de cada entrada 'compra'/'inventario_inicial' real (ver
+// utils/inventario.js, consumo FEFO en salida). Mismos perfiles que
+// compatibilidad_vehiculo (ventas puede consultar, solo
+// administrador/inventario edita — aquí no hay edición, así que no
+// aplica esa segunda capa).
+app.get(
+  '/api/admin/inventarios/productos/:id/lotes',
+  adminApiLimiter,
+  requiereFeature('inventariosHabilitado'),
+  requireAdminAuth,
+  requireAdminArea('administrador', 'ventas', 'inventario'),
+  requireInventarioActivo,
+  asyncHandler(async (req, res) => {
+    const productoId = Number(req.params.id);
+    if (!Number.isInteger(productoId) || productoId <= 0) {
+      return res.status(400).json({ error: 'Producto inválido.' });
+    }
+    const [filas] = await pool.query(
+      `SELECT id, numero_lote, cantidad_disponible, fecha_caducidad, proveedor_lote
+         FROM lotes_inventario
+        WHERE producto_id = ? AND archivado_giro_en IS NULL
+        ORDER BY (fecha_caducidad IS NULL) ASC, fecha_caducidad ASC, id ASC`,
+      [productoId]
+    );
+    res.json({
+      lotes: filas.map((l) => ({
+        id: l.id,
+        numero_lote: l.numero_lote,
+        cantidad_disponible: Number(l.cantidad_disponible),
+        fecha_caducidad: l.fecha_caducidad,
+        proveedor_lote: l.proveedor_lote,
+      })),
+    });
+  })
+);
+
+// Precios por volumen (Arquitectura A, modo "materiaprima"): catálogo de
+// escalones (a partir de cuánta cantidad, qué precio) — solo DATO, nunca
+// se aplica automático en Ventas/Pedidos todavía (mismo alcance acotado
+// que descuento_porcentaje ya existente en Pedidos). Mismos perfiles que
+// compatibilidad_vehiculo.
+app.get(
+  '/api/admin/inventarios/productos/:id/precios-volumen',
+  adminApiLimiter,
+  requiereFeature('inventariosHabilitado'),
+  requireAdminAuth,
+  requireAdminArea('administrador', 'ventas', 'inventario'),
+  requireInventarioActivo,
+  asyncHandler(async (req, res) => {
+    const productoId = Number(req.params.id);
+    if (!Number.isInteger(productoId) || productoId <= 0) {
+      return res.status(400).json({ error: 'Producto inválido.' });
+    }
+    const [filas] = await pool.query(
+      `SELECT id, cantidad_minima, precio_unitario
+         FROM precios_volumen
+        WHERE producto_id = ? AND archivado_giro_en IS NULL
+        ORDER BY cantidad_minima ASC`,
+      [productoId]
+    );
+    res.json({
+      precios_volumen: filas.map((f) => ({
+        id: f.id,
+        cantidad_minima: Number(f.cantidad_minima),
+        precio_unitario: Number(f.precio_unitario),
+      })),
+    });
+  })
+);
+
+app.post(
+  '/api/admin/inventarios/productos/:id/precios-volumen',
+  adminApiLimiter,
+  requiereFeature('inventariosHabilitado'),
+  requireAdminAuth,
+  requireAdminArea('administrador', 'inventario'),
+  requireInventarioActivo,
+  asyncHandler(async (req, res) => {
+    const productoId = Number(req.params.id);
+    if (!Number.isInteger(productoId) || productoId <= 0) {
+      return res.status(400).json({ error: 'Producto inválido.' });
+    }
+    const [[existe]] = await pool.query(
+      'SELECT id FROM productos WHERE id = ? AND eliminado_en IS NULL',
+      [productoId]
+    );
+    if (!existe) return res.status(404).json({ error: 'Producto no encontrado.' });
+
+    const body = req.body || {};
+    const cantidadMinima = Number(body.cantidad_minima);
+    if (!Number.isFinite(cantidadMinima) || cantidadMinima <= 0) {
+      return res.status(400).json({ error: 'La cantidad mínima debe ser un número mayor a cero.' });
+    }
+    const precioUnitario = Number(body.precio_unitario);
+    if (!Number.isFinite(precioUnitario) || precioUnitario < 0) {
+      return res.status(400).json({ error: 'El precio unitario debe ser un número mayor o igual a cero.' });
+    }
+
+    const [resultado] = await pool.query(
+      `INSERT INTO precios_volumen (producto_id, cantidad_minima, precio_unitario, creado_en)
+       VALUES (?, ?, ?, ?)`,
+      [productoId, cantidadMinima, precioUnitario, new Date()]
+    );
+    res.status(201).json({ ok: true, id: resultado.insertId });
+  })
+);
+
+app.delete(
+  '/api/admin/inventarios/productos/:id/precios-volumen/:precioId',
+  adminApiLimiter,
+  requiereFeature('inventariosHabilitado'),
+  requireAdminAuth,
+  requireAdminArea('administrador', 'inventario'),
+  requireInventarioActivo,
+  asyncHandler(async (req, res) => {
+    const productoId = Number(req.params.id);
+    const precioId = Number(req.params.precioId);
+    if (!Number.isInteger(productoId) || !Number.isInteger(precioId)) {
+      return res.status(400).json({ error: 'Parámetros inválidos.' });
+    }
+    const [resultado] = await pool.query(
+      'DELETE FROM precios_volumen WHERE id = ? AND producto_id = ?',
+      [precioId, productoId]
+    );
+    if (resultado.affectedRows === 0) {
+      return res.status(404).json({ error: 'Ese precio por volumen no existe para este producto.' });
+    }
+    res.json({ ok: true });
   })
 );
 
@@ -12648,13 +13164,13 @@ app.put(
       `UPDATE productos SET sku = ?, codigo_barras = ?, nombre = ?, categoria_id = ?, unidad_id = ?, tipo = ?, moneda = ?,
          costo = ?, precio = ?, stock_minimo = ?, stock_maximo = ?, punto_reorden = ?, estado = ?,
          proveedor_principal = ?, fecha_expiracion = ?, notas = ?, actualizado_en = ?,
-         requiere_receta = ?, vendido_por_peso = ?
+         requiere_receta = ?, vendido_por_peso = ?, marca = ?, usa_lotes = ?, cantidad_minima_pedido = ?
        WHERE id = ?`,
       [
         datos.sku, datos.codigoBarras, datos.nombre, datos.categoriaId, datos.unidadId, datos.tipo, datos.moneda,
         datos.costo, datos.precio, datos.stockMinimo, datos.stockMaximo, datos.puntoReorden,
         datos.estado, datos.proveedorPrincipal, datos.fechaExpiracion, datos.notas, ahora,
-        datos.requiereReceta, datos.vendidoPorPeso, id,
+        datos.requiereReceta, datos.vendidoPorPeso, datos.marca, datos.usaLotes, datos.cantidadMinimaPedido, id,
       ]
     );
 
@@ -12954,6 +13470,12 @@ async function manejarMovimiento(req, res, tiposPermitidos) {
     ubicacionNota: body.ubicacion_nota,
     usuario: req.adminUser,
     idempotencyKey,
+    // Arquitectura A, modo "materiaprima" (punto en curso): lote/remesa de
+    // la entrada — opcional en el body, registrarMovimiento() decide si
+    // de verdad lo exige según `producto.usa_lotes`.
+    lote: body.lote && typeof body.lote === 'object'
+      ? { numeroLote: body.lote.numero_lote, fechaCaducidad: body.lote.fecha_caducidad, proveedorLote: body.lote.proveedor_lote }
+      : null,
   });
 
   if (resultado.error) {
@@ -12967,6 +13489,8 @@ async function manejarMovimiento(req, res, tiposPermitidos) {
       INV_CONCURRENCIA: 409,
       INV_TIPO_CAMBIO_INVALIDO: 400,
       INV_CANTIDAD_DEBE_SER_ENTERA: 400,
+      INV_LOTE_REQUERIDO: 400,
+      INV_LOTE_INVALIDO: 400,
     };
     return res.status(mapaEstatus[resultado.error] || 400).json(resultado);
   }

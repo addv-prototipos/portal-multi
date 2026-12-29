@@ -282,6 +282,8 @@
     pedidoNuevoConcepto: document.getElementById('pedido-nuevo-concepto'),
     pedidoNuevoCantidad: document.getElementById('pedido-nuevo-cantidad'),
     pedidoNuevoDescuento: document.getElementById('pedido-nuevo-descuento'),
+    pedidoNuevoProveedor: document.getElementById('pedido-nuevo-proveedor'),
+    pedidoNuevoFechaEstimada: document.getElementById('pedido-nuevo-fecha-estimada'),
     pedidoNuevoNombre: document.getElementById('pedido-nuevo-nombre'),
     pedidoNuevoNombreSugerencias: document.getElementById('pedido-nuevo-nombre-sugerencias'),
     pedidoNuevoEmail: document.getElementById('pedido-nuevo-email'),
@@ -978,6 +980,22 @@
     btnOrdenModalCerrar: document.getElementById('btn-orden-modal-cerrar'),
     btnOrdenModalReenviar: document.getElementById('btn-orden-modal-reenviar'),
     btnOrdenModalEliminar: document.getElementById('btn-orden-modal-eliminar'),
+    btnOrdenModalDevolucion: document.getElementById('btn-orden-modal-devolucion'),
+    devolucionModalOverlay: document.getElementById('devolucion-modal-overlay'),
+    devolucionModalVenta: document.getElementById('devolucion-modal-venta'),
+    devolucionProductoBuscar: document.getElementById('devolucion-producto-buscar'),
+    devolucionProductoSeleccionado: document.getElementById('devolucion-producto-seleccionado'),
+    devolucionProductoResultados: document.getElementById('devolucion-producto-resultados'),
+    devolucionCantidad: document.getElementById('devolucion-cantidad'),
+    devolucionMotivo: document.getElementById('devolucion-motivo'),
+    devolucionResolucion: document.getElementById('devolucion-resolucion'),
+    devolucionMontoField: document.getElementById('devolucion-monto-field'),
+    devolucionMonto: document.getElementById('devolucion-monto'),
+    devolucionError: document.getElementById('devolucion-error'),
+    devolucionHistorialLista: document.getElementById('devolucion-historial-lista'),
+    btnDevolucionCancelar: document.getElementById('btn-devolucion-cancelar'),
+    btnDevolucionGuardar: document.getElementById('btn-devolucion-guardar'),
+    btnDevolucionGuardarLabel: document.getElementById('btn-devolucion-guardar-label'),
     ordenesEmpty: document.getElementById('ordenes-empty'),
     // Gastos
     gastosCount: document.getElementById('gastos-count'),
@@ -1248,6 +1266,27 @@
     btnInvGiroBannerCambiar: document.getElementById('btn-inv-giro-banner-cambiar'),
     invModalEstado: document.getElementById('inv-modal-estado'),
     invModalProveedor: document.getElementById('inv-modal-proveedor'),
+    invModalMarca: document.getElementById('inv-modal-marca'),
+    invModalCompatibilidadField: document.getElementById('inv-modal-compatibilidad-field'),
+    invCompatibilidadLista: document.getElementById('inv-compatibilidad-lista'),
+    invCompatibilidadMarca: document.getElementById('inv-compatibilidad-marca'),
+    invCompatibilidadModelo: document.getElementById('inv-compatibilidad-modelo'),
+    invCompatibilidadAnioDesde: document.getElementById('inv-compatibilidad-anio-desde'),
+    invCompatibilidadAnioHasta: document.getElementById('inv-compatibilidad-anio-hasta'),
+    btnInvCompatibilidadAgregar: document.getElementById('btn-inv-compatibilidad-agregar'),
+    invCompatibilidadError: document.getElementById('inv-compatibilidad-error'),
+    invModalUsaLotesField: document.getElementById('inv-modal-usa-lotes-field'),
+    btnInvModalUsaLotesSi: document.getElementById('btn-inv-modal-usa-lotes-si'),
+    btnInvModalUsaLotesNo: document.getElementById('btn-inv-modal-usa-lotes-no'),
+    invModalLotesField: document.getElementById('inv-modal-lotes-field'),
+    invLotesLista: document.getElementById('inv-lotes-lista'),
+    invModalCantidadMinimaPedido: document.getElementById('inv-modal-cantidad-minima-pedido'),
+    invModalPreciosVolumenField: document.getElementById('inv-modal-precios-volumen-field'),
+    invPreciosVolumenLista: document.getElementById('inv-precios-volumen-lista'),
+    invPrecioVolumenCantidad: document.getElementById('inv-precio-volumen-cantidad'),
+    invPrecioVolumenPrecio: document.getElementById('inv-precio-volumen-precio'),
+    btnInvPrecioVolumenAgregar: document.getElementById('btn-inv-precio-volumen-agregar'),
+    invPrecioVolumenError: document.getElementById('inv-precio-volumen-error'),
     invModalNotas: document.getElementById('inv-modal-notas'),
     invModalErrorGeneral: document.getElementById('inv-modal-error-general'),
     btnInvModalCancelar: document.getElementById('btn-inv-modal-cancelar'),
@@ -1267,6 +1306,11 @@
     invMovTipoCambio: document.getElementById('inv-mov-tipo-cambio'),
     invMovTipoCambioFuente: document.getElementById('inv-mov-tipo-cambio-fuente'),
     invMovCostoMxnPreview: document.getElementById('inv-mov-costo-mxn-preview'),
+    invMovLoteWrap: document.getElementById('inv-mov-lote-wrap'),
+    invMovLoteNumero: document.getElementById('inv-mov-lote-numero'),
+    invMovLoteCaducidad: document.getElementById('inv-mov-lote-caducidad'),
+    invMovLoteProveedor: document.getElementById('inv-mov-lote-proveedor'),
+    invMovErrorLote: document.getElementById('error-inv-mov-lote'),
     invMovMotivo: document.getElementById('inv-mov-motivo'),
     invMovNotas: document.getElementById('inv-mov-notas'),
     invMovErrorGeneral: document.getElementById('inv-mov-error-general'),
@@ -9093,6 +9137,8 @@
     { valor: 'eventos', etiqueta: 'Organizador de eventos' },
     { valor: 'salon', etiqueta: 'Salón de belleza' },
     { valor: 'bebidas', etiqueta: 'Vendedor de bebidas' },
+    { valor: 'refaccionaria', etiqueta: 'Refaccionaria' },
+    { valor: 'materiaprima', etiqueta: 'Venta de materias primas' },
     { valor: 'producto', etiqueta: 'Vista clásica (Producto)' },
   ];
 
@@ -14496,7 +14542,7 @@
   // no un valor fijo del tenant). Mismo criterio de "un solo chokepoint"
   // que ya usa aplicarVisibilidadInventarioEnVentas(): se llama desde ahí,
   // nunca desde un sitio nuevo aparte.
-  const GIROS_BANNER_INVENTARIOS = ['farmacia', 'abarrotes', 'bebidas'];
+  const GIROS_BANNER_INVENTARIOS = ['farmacia', 'abarrotes', 'bebidas', 'refaccionaria', 'materiaprima'];
   function aplicarBannerGiroInventarios() {
     if (!els.invGiroBanner) return;
     const mostrar = GIROS_BANNER_INVENTARIOS.includes(tenantModoVenta);
@@ -16065,7 +16111,165 @@
     els.ordenModalNotasCobroWrap.hidden = !orden.notas_cobro;
     if (orden.notas_cobro) els.ordenModalNotasCobro.textContent = orden.notas_cobro;
 
+    // Arquitectura A, modo "refaccionaria" (punto en curso): el botón de
+    // Devolución/Garantía solo aplica donde la pieza física importa —
+    // otros giros podrían sumarse después, no es una restricción técnica.
+    if (els.btnOrdenModalDevolucion) els.btnOrdenModalDevolucion.hidden = tenantModoVenta !== 'refaccionaria';
+
     els.ordenModalOverlay.hidden = false;
+  }
+
+  // ---- Devolución / Garantía (Arquitectura A, modo "refaccionaria") ----
+  let devolucionProductoIdSeleccionado = null;
+  let devolucionBusquedaTimeout = null;
+
+  function limpiarFormularioDevolucion() {
+    devolucionProductoIdSeleccionado = null;
+    els.devolucionProductoBuscar.value = '';
+    els.devolucionProductoSeleccionado.hidden = true;
+    els.devolucionProductoResultados.hidden = true;
+    els.devolucionProductoResultados.innerHTML = '';
+    els.devolucionCantidad.value = '1';
+    els.devolucionMotivo.value = '';
+    els.devolucionResolucion.value = 'reembolso';
+    els.devolucionMonto.value = '';
+    els.devolucionMontoField.hidden = false;
+    els.devolucionError.textContent = '';
+  }
+
+  async function cargarHistorialDevoluciones(ordenId) {
+    els.devolucionHistorialLista.innerHTML = '<li>Cargando…</li>';
+    try {
+      const res = await fetch(`${API_BASE}/admin/ordenes-compra/${ordenId}/devolucion`, { headers: { Authorization: getAuthHeader() } });
+      const data = await res.json();
+      const filas = res.ok ? data.devoluciones || [] : [];
+      if (filas.length === 0) {
+        els.devolucionHistorialLista.innerHTML = '<li>Sin devoluciones registradas todavía.</li>';
+        return;
+      }
+      els.devolucionHistorialLista.innerHTML = filas
+        .map((d) => {
+          const resolucionTexto = { reembolso: 'Reembolso', cambio: 'Cambio', reparacion: 'Reparación/garantía' }[d.resolucion] || d.resolucion;
+          const productoTexto = d.producto_nombre ? ` · ${escapeHtml(d.producto_nombre)}` : '';
+          const montoTexto = d.monto_reembolso !== null ? ` · $${formatearMoneda(d.monto_reembolso)}` : '';
+          return `<li><span class="inv-compatibilidad-texto">${escapeHtml(d.numero_devolucion)} — ${resolucionTexto}${productoTexto} (x${d.cantidad})${montoTexto}</span></li>`;
+        })
+        .join('');
+    } catch (err) {
+      els.devolucionHistorialLista.innerHTML = '<li>No se pudo cargar el historial.</li>';
+    }
+  }
+
+  function abrirDevolucionModal(orden) {
+    if (!orden) return;
+    limpiarFormularioDevolucion();
+    els.devolucionModalVenta.textContent = `Venta ${orden.numero_compra}`;
+    cargarHistorialDevoluciones(orden.id);
+    els.devolucionModalOverlay.hidden = false;
+  }
+
+  function cerrarDevolucionModal() {
+    els.devolucionModalOverlay.hidden = true;
+  }
+
+  if (els.btnOrdenModalDevolucion) {
+    els.btnOrdenModalDevolucion.addEventListener('click', () => {
+      if (ordenModalActual) abrirDevolucionModal(ordenModalActual);
+    });
+  }
+  if (els.btnDevolucionCancelar) els.btnDevolucionCancelar.addEventListener('click', cerrarDevolucionModal);
+  if (els.devolucionModalOverlay) {
+    els.devolucionModalOverlay.addEventListener('click', (e) => {
+      if (e.target === els.devolucionModalOverlay) cerrarDevolucionModal();
+    });
+  }
+  if (els.devolucionResolucion) {
+    els.devolucionResolucion.addEventListener('change', () => {
+      els.devolucionMontoField.hidden = els.devolucionResolucion.value !== 'reembolso';
+    });
+  }
+  if (els.devolucionProductoBuscar) {
+    els.devolucionProductoBuscar.addEventListener('input', () => {
+      clearTimeout(devolucionBusquedaTimeout);
+      const termino = els.devolucionProductoBuscar.value.trim();
+      if (termino.length < 2) {
+        els.devolucionProductoResultados.hidden = true;
+        return;
+      }
+      devolucionBusquedaTimeout = setTimeout(async () => {
+        try {
+          const res = await fetch(`${API_BASE}/admin/inventarios/productos/buscar?q=${encodeURIComponent(termino)}`, {
+            headers: { Authorization: getAuthHeader() },
+          });
+          const data = await res.json();
+          const productos = res.ok ? data.productos || [] : [];
+          if (productos.length === 0) {
+            els.devolucionProductoResultados.innerHTML = '<li>Sin resultados.</li>';
+          } else {
+            els.devolucionProductoResultados.innerHTML = productos
+              .map(
+                (p) =>
+                  `<li><button type="button" class="btn-link" data-producto-id="${p.id}" data-producto-nombre="${escapeHtml(p.nombre)}">${escapeHtml(p.nombre)}${p.marca ? ` · ${escapeHtml(p.marca)}` : ''}</button></li>`
+              )
+              .join('');
+          }
+          els.devolucionProductoResultados.hidden = false;
+        } catch (err) {
+          els.devolucionProductoResultados.hidden = true;
+        }
+      }, 300);
+    });
+    els.devolucionProductoResultados.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-producto-id]');
+      if (!btn) return;
+      devolucionProductoIdSeleccionado = Number(btn.dataset.productoId);
+      els.devolucionProductoBuscar.value = '';
+      els.devolucionProductoResultados.hidden = true;
+      els.devolucionProductoSeleccionado.textContent = `Seleccionado: ${btn.dataset.productoNombre}`;
+      els.devolucionProductoSeleccionado.hidden = false;
+    });
+  }
+  if (els.btnDevolucionGuardar) {
+    els.btnDevolucionGuardar.addEventListener('click', async () => {
+      if (!ordenModalActual) return;
+      els.devolucionError.textContent = '';
+      const cantidad = Number(els.devolucionCantidad.value);
+      if (!Number.isFinite(cantidad) || cantidad <= 0) {
+        els.devolucionError.textContent = 'La cantidad debe ser mayor a cero.';
+        return;
+      }
+      const motivo = els.devolucionMotivo.value.trim();
+      if (!motivo) {
+        els.devolucionError.textContent = 'El motivo es obligatorio.';
+        return;
+      }
+      els.btnDevolucionGuardar.disabled = true;
+      try {
+        const res = await fetch(`${API_BASE}/admin/ordenes-compra/${ordenModalActual.id}/devolucion`, {
+          method: 'POST',
+          headers: { Authorization: getAuthHeader(), 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            producto_id: devolucionProductoIdSeleccionado,
+            cantidad,
+            motivo,
+            resolucion: els.devolucionResolucion.value,
+            monto_reembolso: els.devolucionMonto.value || null,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          els.devolucionError.textContent = data.error || 'No se pudo registrar la devolución.';
+          return;
+        }
+        limpiarFormularioDevolucion();
+        cargarHistorialDevoluciones(ordenModalActual.id);
+        showToast(`${data.numero_devolucion} registrada correctamente.`);
+      } catch (err) {
+        els.devolucionError.textContent = 'No se pudo conectar con el servidor.';
+      } finally {
+        els.btnDevolucionGuardar.disabled = false;
+      }
+    });
   }
 
   function cerrarOrdenModal() {
@@ -22747,6 +22951,8 @@
     els.pedidoNuevoConcepto.value = '';
     els.pedidoNuevoCantidad.value = '';
     els.pedidoNuevoDescuento.value = '';
+    els.pedidoNuevoProveedor.value = '';
+    els.pedidoNuevoFechaEstimada.value = '';
     els.pedidoNuevoNombre.value = '';
     els.pedidoNuevoEmail.value = '';
     renderSugerenciasClientePedido(els.pedidoNuevoNombreSugerencias, []);
@@ -22800,6 +23006,8 @@
       email: els.pedidoNuevoEmail.value.trim() || null,
       producto_id: pedidoNuevoProductoSeleccionado ? pedidoNuevoProductoSeleccionado.id : null,
       producto_cantidad: Math.max(1, Number(els.pedidoNuevoProductoUnidades.value) || 1),
+      proveedor_pedido: els.pedidoNuevoProveedor.value.trim() || null,
+      fecha_estimada_llegada: els.pedidoNuevoFechaEstimada.value || null,
     };
 
     const etiquetaGuardando = els.btnPedidoNuevoGuardarLabel.textContent;
@@ -22962,7 +23170,29 @@
           <p class="field-error" id="error-pedido-detalle-descuento" role="alert"></p>
         </div>
       </div>
+      <div class="pedido-nuevo-row3">
+        <div class="field">
+          <label for="pedido-detalle-proveedor">Proveedor <span class="field-mark optional">(opcional)</span></label>
+          <input type="text" id="pedido-detalle-proveedor" maxlength="200" value="${escapeHtml(pedido.proveedor_pedido || '')}" placeholder="¿A quién se le pidió esta pieza?" />
+        </div>
+        <div class="field">
+          <label for="pedido-detalle-fecha-estimada">Fecha estimada de llegada <span class="field-mark optional">(opcional)</span></label>
+          <input type="date" id="pedido-detalle-fecha-estimada" value="${pedido.fecha_estimada_llegada || ''}" />
+        </div>
+      </div>
       <div class="field"><label>Vendedor</label><p class="orden-campo-automatico">${escapeHtml(pedido.vendedor || '—')}</p></div>
+      ${tenantModoVenta === 'materiaprima' ? `
+      <div class="field inv-modal-compatibilidad">
+        <label>Líneas extra de esta cotización<button type="button" class="campo-ayuda" data-campo="pedido_productos" aria-label="Ver ayuda de Líneas extra"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Ayuda</button></label>
+        <ul class="inv-compatibilidad-lista" id="pedido-detalle-lineas-lista" aria-live="polite"></ul>
+        <div class="inv-compatibilidad-alta">
+          <input type="text" id="pedido-detalle-linea-descripcion" maxlength="255" placeholder="Ej. 10 L aceite de girasol" autocomplete="off" />
+          <input type="number" id="pedido-detalle-linea-cantidad" placeholder="Cantidad" min="0.001" step="0.001" />
+          <button type="button" class="btn-secondary" id="btn-pedido-detalle-linea-agregar">Agregar</button>
+        </div>
+        <p class="field-error" id="pedido-detalle-linea-error" role="alert"></p>
+      </div>
+      ` : ''}
     `;
     els.pedidoDetalleAcciones.innerHTML = `
       <button type="button" class="btn btn-secondary" id="btn-pedido-detalle-cancelar-accion">Cancelar pedido</button>
@@ -22997,6 +23227,90 @@
     document.getElementById('btn-pedido-detalle-cancelar-accion').addEventListener('click', () => { cerrarDetallePedido(); abrirCancelarPedido(pedido); });
     document.getElementById('btn-pedido-detalle-entregar-accion').addEventListener('click', () => { cerrarDetallePedido(); abrirEntregaDesdePedido(pedido); });
     document.getElementById('btn-pedido-detalle-guardar').addEventListener('click', () => guardarEdicionPedido(pedido));
+
+    // Arquitectura A, modo "materiaprima" (punto en curso): líneas EXTRA
+    // de la cotización — aditivo, nunca reemplaza concepto/cantidad
+    // principal. Mismo patrón de lista+alta que compatibilidad vehicular.
+    if (tenantModoVenta === 'materiaprima') {
+      cargarLineasExtraPedido(pedido.id);
+      document.getElementById('btn-pedido-detalle-linea-agregar').addEventListener('click', () => agregarLineaExtraPedido(pedido.id));
+    }
+  }
+
+  async function cargarLineasExtraPedido(pedidoId) {
+    const lista = document.getElementById('pedido-detalle-lineas-lista');
+    if (!lista) return;
+    try {
+      const res = await fetch(`${API_BASE}/admin/pedidos/${pedidoId}/productos`, { headers: { Authorization: getAuthHeader() } });
+      const data = await res.json();
+      const lineas = res.ok ? data.productos || [] : [];
+      lista.innerHTML = '';
+      if (lineas.length === 0) {
+        const li = document.createElement('li');
+        li.textContent = 'Sin líneas extra todavía.';
+        li.style.color = 'var(--ink-soft, #6b7280)';
+        lista.appendChild(li);
+        return;
+      }
+      lineas.forEach((linea) => {
+        const li = document.createElement('li');
+        const span = document.createElement('span');
+        span.className = 'inv-compatibilidad-texto';
+        span.textContent = `${linea.descripcion} (x${linea.cantidad})${linea.producto_nombre ? ` — ${linea.producto_nombre}` : ''}`;
+        const btnBorrar = document.createElement('button');
+        btnBorrar.type = 'button';
+        btnBorrar.className = 'btn-icon';
+        btnBorrar.setAttribute('aria-label', `Quitar línea ${linea.descripcion}`);
+        btnBorrar.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
+        btnBorrar.addEventListener('click', async () => {
+          try {
+            const resDel = await fetch(`${API_BASE}/admin/pedidos/${pedidoId}/productos/${linea.id}`, {
+              method: 'DELETE', headers: { Authorization: getAuthHeader() },
+            });
+            if (resDel.ok) cargarLineasExtraPedido(pedidoId);
+          } catch (_) { /* red caída — el usuario puede reintentar */ }
+        });
+        li.appendChild(span);
+        li.appendChild(btnBorrar);
+        lista.appendChild(li);
+      });
+    } catch (_) {
+      lista.innerHTML = '';
+    }
+  }
+
+  async function agregarLineaExtraPedido(pedidoId) {
+    const errorEl = document.getElementById('pedido-detalle-linea-error');
+    if (errorEl) errorEl.textContent = '';
+    const descripcionInput = document.getElementById('pedido-detalle-linea-descripcion');
+    const cantidadInput = document.getElementById('pedido-detalle-linea-cantidad');
+    const descripcion = descripcionInput.value.trim();
+    const cantidad = Number(cantidadInput.value);
+    if (!descripcion) {
+      if (errorEl) errorEl.textContent = 'Captura una descripción.';
+      return;
+    }
+    if (!Number.isFinite(cantidad) || cantidad <= 0) {
+      if (errorEl) errorEl.textContent = 'La cantidad debe ser un número mayor a cero.';
+      return;
+    }
+    try {
+      const res = await fetch(`${API_BASE}/admin/pedidos/${pedidoId}/productos`, {
+        method: 'POST',
+        headers: { Authorization: getAuthHeader(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ descripcion, cantidad }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (errorEl) errorEl.textContent = data.error || 'No se pudo agregar la línea.';
+        return;
+      }
+      descripcionInput.value = '';
+      cantidadInput.value = '';
+      cargarLineasExtraPedido(pedidoId);
+    } catch (_) {
+      if (errorEl) errorEl.textContent = 'No se pudo conectar con el servidor.';
+    }
   }
 
   async function guardarEdicionPedido(pedido) {
@@ -23026,6 +23340,8 @@
       // resto de la información. Omitir producto_id aquí lo borraría.
       producto_id: pedido.producto_id || null,
       producto_cantidad: unidades,
+      proveedor_pedido: document.getElementById('pedido-detalle-proveedor').value.trim() || null,
+      fecha_estimada_llegada: document.getElementById('pedido-detalle-fecha-estimada').value || null,
     };
 
     const btnGuardar = document.getElementById('btn-pedido-detalle-guardar');
@@ -23786,6 +24102,14 @@
   let categoriaInvEditandoId = null;
   let inventarioModalEditando = null; // producto en edición, o null = crear
   let inventarioModalTipoSeleccionado = 'producto'; // 'producto' | 'servicio'
+  // Arquitectura A, modo "refaccionaria" (punto en curso): id del producto
+  // que el modal tiene abierto ahora mismo — null al dar de alta uno
+  // nuevo (la compatibilidad vehicular necesita un producto_id real, no
+  // se puede agregar antes del primer guardado). Cache local de las filas
+  // ya cargadas para esa apertura del modal, se descarta al cerrar/reabrir.
+  let inventarioModalProductoIdActual = null;
+  let inventarioModalCompatibilidadCache = [];
+  let inventarioModalPreciosVolumenCache = [];
   let inventarioMovimientoProducto = null;
   let inventarioMovimientoDireccion = 'entrada'; // 'entrada' | 'salida'
 
@@ -24676,7 +25000,13 @@
     // para "Servicio" (como siempre), ahora también se ocultan si el giro
     // del tenant no es el que de verdad las usa en "Registrar venta".
     colapsarCampoInv(els.invModalRequiereRecetaField, esServicio || tenantModoVenta !== 'farmacia', animar);
-    colapsarCampoInv(els.invModalVendidoPorPesoField, esServicio || tenantModoVenta !== 'abarrotes', animar);
+    // Arquitectura A, modo "materiaprima" (punto en curso): reusa
+    // "se vende por peso" tal cual (ya cubre kg/litro/etc. del catálogo
+    // de unidades) — mismo campo que abarrotes, sin tocar su esquema.
+    colapsarCampoInv(els.invModalVendidoPorPesoField, esServicio || !['abarrotes', 'materiaprima'].includes(tenantModoVenta), animar);
+    aplicarVisibilidadCompatibilidadVehicular(animar);
+    aplicarVisibilidadLotesMateriaPrima(animar);
+    colapsarCampoInv(els.invModalPreciosVolumenField, esServicio || tenantModoVenta !== 'materiaprima', animar);
     els.invModalUnidadHintServicio.hidden = !esServicio;
     if (els.invModalUnidadLabelTexto) {
       els.invModalUnidadLabelTexto.textContent = esServicio ? '¿Cómo se cobra este servicio?' : 'Unidad de medida';
@@ -24722,6 +25052,291 @@
   els.btnInvModalVendidoPorPesoSi.addEventListener('click', () => aplicarVendidoPorPesoValor(true));
   els.btnInvModalVendidoPorPesoNo.addEventListener('click', () => aplicarVendidoPorPesoValor(false));
 
+  // Arquitectura A, modo "refaccionaria" (punto en curso): compatibilidad
+  // vehicular — mismo criterio de las otras 2 secciones por giro (solo se
+  // oculta para "Servicio" y para cualquier giro que no sea refaccionaria).
+  // Si no es "producto nuevo sin guardar" (sin id todavía) se escribe un
+  // aviso en vez de la lista, el endpoint real exige un producto_id.
+  function aplicarVisibilidadCompatibilidadVehicular(animar) {
+    if (!els.invModalCompatibilidadField) return;
+    const esServicio = inventarioModalTipoSeleccionado === 'servicio';
+    const ocultar = esServicio || tenantModoVenta !== 'refaccionaria';
+    colapsarCampoInv(els.invModalCompatibilidadField, ocultar, animar);
+    if (!ocultar) {
+      if (inventarioModalProductoIdActual) {
+        cargarCompatibilidadVehiculo(inventarioModalProductoIdActual);
+      } else {
+        inventarioModalCompatibilidadCache = [];
+        renderCompatibilidadVehiculo([], true);
+      }
+    }
+  }
+
+  // Arquitectura A, modo "materiaprima" (punto en curso): "Controla
+  // lotes/remesas" (Sí/No, mismo criterio de requiere_receta/
+  // vendido_por_peso) + lista de lotes activos (solo lectura — los crea
+  // registrarMovimiento(), no este modal) + precios por volumen (lista
+  // editable, mismo patrón que compatibilidad vehicular).
+  let inventarioModalUsaLotesValor = null;
+  function aplicarUsaLotesValor(valor) {
+    inventarioModalUsaLotesValor = valor;
+    aplicarInvModalSiNo(valor, els.btnInvModalUsaLotesSi, els.btnInvModalUsaLotesNo);
+    setFieldError('inv-modal-usa-lotes', '');
+    aplicarVisibilidadLotesMateriaPrima(true);
+  }
+  if (els.btnInvModalUsaLotesSi) els.btnInvModalUsaLotesSi.addEventListener('click', () => aplicarUsaLotesValor(true));
+  if (els.btnInvModalUsaLotesNo) els.btnInvModalUsaLotesNo.addEventListener('click', () => aplicarUsaLotesValor(false));
+
+  function aplicarVisibilidadLotesMateriaPrima(animar) {
+    if (!els.invModalUsaLotesField) return;
+    const esServicio = inventarioModalTipoSeleccionado === 'servicio';
+    const ocultarToggle = esServicio || tenantModoVenta !== 'materiaprima';
+    colapsarCampoInv(els.invModalUsaLotesField, ocultarToggle, animar);
+    const ocultarLista = ocultarToggle || inventarioModalUsaLotesValor !== true;
+    colapsarCampoInv(els.invModalLotesField, ocultarLista, animar);
+    if (!ocultarLista) {
+      if (inventarioModalProductoIdActual) {
+        cargarLotesProducto(inventarioModalProductoIdActual);
+      } else {
+        renderLotesProducto([], true);
+      }
+    }
+  }
+
+  function renderLotesProducto(filas, sinGuardarAun) {
+    if (!els.invLotesLista) return;
+    els.invLotesLista.innerHTML = '';
+    if (sinGuardarAun) {
+      const li = document.createElement('li');
+      li.textContent = 'Guarda el producto primero — los lotes se registran al capturar una entrada.';
+      li.style.color = 'var(--ink-soft, #6b7280)';
+      els.invLotesLista.appendChild(li);
+      return;
+    }
+    if (filas.length === 0) {
+      const li = document.createElement('li');
+      li.textContent = 'Sin lotes activos todavía.';
+      li.style.color = 'var(--ink-soft, #6b7280)';
+      els.invLotesLista.appendChild(li);
+      return;
+    }
+    filas.forEach((lote) => {
+      const li = document.createElement('li');
+      const span = document.createElement('span');
+      span.className = 'inv-compatibilidad-texto';
+      const caducidad = lote.fecha_caducidad ? ` · caduca ${lote.fecha_caducidad}` : '';
+      span.textContent = `${lote.numero_lote}: ${lote.cantidad_disponible}${caducidad}`;
+      li.appendChild(span);
+      els.invLotesLista.appendChild(li);
+    });
+  }
+
+  async function cargarLotesProducto(productoId) {
+    try {
+      const res = await fetch(`${API_BASE}/admin/inventarios/productos/${productoId}/lotes`, { headers: { Authorization: getAuthHeader() } });
+      const data = await res.json();
+      renderLotesProducto(res.ok ? data.lotes || [] : [], false);
+    } catch (_) {
+      renderLotesProducto([], false);
+    }
+  }
+
+  function renderPreciosVolumen(filas, sinGuardarAun) {
+    if (!els.invPreciosVolumenLista) return;
+    els.invPreciosVolumenLista.innerHTML = '';
+    if (sinGuardarAun) {
+      const li = document.createElement('li');
+      li.textContent = 'Guarda el producto primero para agregar precios por volumen.';
+      li.style.color = 'var(--ink-soft, #6b7280)';
+      els.invPreciosVolumenLista.appendChild(li);
+      return;
+    }
+    if (filas.length === 0) {
+      const li = document.createElement('li');
+      li.textContent = 'Sin escalones de precio todavía.';
+      li.style.color = 'var(--ink-soft, #6b7280)';
+      els.invPreciosVolumenLista.appendChild(li);
+      return;
+    }
+    filas.forEach((fila) => {
+      const li = document.createElement('li');
+      const span = document.createElement('span');
+      span.className = 'inv-compatibilidad-texto';
+      span.textContent = `A partir de ${fila.cantidad_minima}: $${formatearMoneda(fila.precio_unitario)} c/u`;
+      const btnBorrar = document.createElement('button');
+      btnBorrar.type = 'button';
+      btnBorrar.className = 'btn-icon';
+      btnBorrar.setAttribute('aria-label', `Quitar escalón desde ${fila.cantidad_minima}`);
+      btnBorrar.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
+      btnBorrar.addEventListener('click', () => eliminarPrecioVolumen(fila.id));
+      li.appendChild(span);
+      li.appendChild(btnBorrar);
+      els.invPreciosVolumenLista.appendChild(li);
+    });
+  }
+
+  async function cargarPreciosVolumen(productoId) {
+    try {
+      const res = await fetch(`${API_BASE}/admin/inventarios/productos/${productoId}/precios-volumen`, { headers: { Authorization: getAuthHeader() } });
+      const data = await res.json();
+      inventarioModalPreciosVolumenCache = res.ok ? data.precios_volumen || [] : [];
+      renderPreciosVolumen(inventarioModalPreciosVolumenCache, false);
+    } catch (_) {
+      inventarioModalPreciosVolumenCache = [];
+      renderPreciosVolumen([], false);
+    }
+  }
+
+  async function agregarPrecioVolumen() {
+    if (!inventarioModalProductoIdActual) return;
+    if (els.invPrecioVolumenError) els.invPrecioVolumenError.textContent = '';
+    const cantidadMinima = Number(els.invPrecioVolumenCantidad.value);
+    const precioUnitario = obtenerValorNumerico(els.invPrecioVolumenPrecio);
+    if (!Number.isFinite(cantidadMinima) || cantidadMinima <= 0) {
+      if (els.invPrecioVolumenError) els.invPrecioVolumenError.textContent = 'Captura una cantidad mínima mayor a cero.';
+      return;
+    }
+    if (!Number.isFinite(precioUnitario) || precioUnitario < 0) {
+      if (els.invPrecioVolumenError) els.invPrecioVolumenError.textContent = 'Captura un precio unitario válido.';
+      return;
+    }
+    try {
+      const res = await fetch(`${API_BASE}/admin/inventarios/productos/${inventarioModalProductoIdActual}/precios-volumen`, {
+        method: 'POST',
+        headers: { Authorization: getAuthHeader(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cantidad_minima: cantidadMinima, precio_unitario: precioUnitario }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (els.invPrecioVolumenError) els.invPrecioVolumenError.textContent = data.error || 'No se pudo agregar.';
+        return;
+      }
+      els.invPrecioVolumenCantidad.value = '';
+      els.invPrecioVolumenPrecio.value = '';
+      cargarPreciosVolumen(inventarioModalProductoIdActual);
+    } catch (_) {
+      if (els.invPrecioVolumenError) els.invPrecioVolumenError.textContent = 'No se pudo conectar con el servidor.';
+    }
+  }
+
+  async function eliminarPrecioVolumen(precioId) {
+    if (!inventarioModalProductoIdActual) return;
+    try {
+      const res = await fetch(`${API_BASE}/admin/inventarios/productos/${inventarioModalProductoIdActual}/precios-volumen/${precioId}`, {
+        method: 'DELETE', headers: { Authorization: getAuthHeader() },
+      });
+      if (res.ok) cargarPreciosVolumen(inventarioModalProductoIdActual);
+    } catch (_) { /* red caída — el usuario puede reintentar */ }
+  }
+  if (els.btnInvPrecioVolumenAgregar) els.btnInvPrecioVolumenAgregar.addEventListener('click', agregarPrecioVolumen);
+
+  function renderCompatibilidadVehiculo(filas, sinGuardarAun) {
+    if (!els.invCompatibilidadLista) return;
+    els.invCompatibilidadLista.innerHTML = '';
+    if (sinGuardarAun) {
+      const li = document.createElement('li');
+      li.textContent = 'Guarda el producto primero para agregar compatibilidad vehicular.';
+      li.style.color = 'var(--ink-soft, #6b7280)';
+      els.invCompatibilidadLista.appendChild(li);
+      if (els.invCompatibilidadMarca) els.invCompatibilidadMarca.closest('.inv-compatibilidad-alta').hidden = true;
+      return;
+    }
+    if (els.invCompatibilidadMarca) els.invCompatibilidadMarca.closest('.inv-compatibilidad-alta').hidden = false;
+    if (filas.length === 0) {
+      const li = document.createElement('li');
+      li.textContent = 'Sin vehículos agregados todavía.';
+      li.style.color = 'var(--ink-soft, #6b7280)';
+      els.invCompatibilidadLista.appendChild(li);
+      return;
+    }
+    filas.forEach((fila) => {
+      const li = document.createElement('li');
+      const rango = fila.anio_desde || fila.anio_hasta
+        ? ` (${fila.anio_desde || '…'}-${fila.anio_hasta || '…'})`
+        : '';
+      const span = document.createElement('span');
+      span.className = 'inv-compatibilidad-texto';
+      span.textContent = `${fila.marca_vehiculo} ${fila.modelo}${rango}`;
+      const btnBorrar = document.createElement('button');
+      btnBorrar.type = 'button';
+      btnBorrar.className = 'btn-icon';
+      btnBorrar.setAttribute('aria-label', `Quitar compatibilidad con ${fila.marca_vehiculo} ${fila.modelo}`);
+      // Mismo SVG feather-like ya usado en "Quitar selección" (Ventas/Pedidos,
+      // #btn-orden-inventario-quitar) — nunca un glifo Unicode crudo como
+      // "✕" (regla de cero emojis/glifos de señalización, CLAUDE.md).
+      btnBorrar.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
+      btnBorrar.addEventListener('click', () => eliminarCompatibilidadVehiculo(fila.id));
+      li.appendChild(span);
+      li.appendChild(btnBorrar);
+      els.invCompatibilidadLista.appendChild(li);
+    });
+  }
+
+  async function cargarCompatibilidadVehiculo(productoId) {
+    try {
+      const res = await fetch(`${API_BASE}/admin/inventarios/productos/${productoId}/compatibilidad`, {
+        headers: { Authorization: getAuthHeader() },
+      });
+      const data = await res.json();
+      inventarioModalCompatibilidadCache = res.ok ? data.compatibilidad || [] : [];
+      renderCompatibilidadVehiculo(inventarioModalCompatibilidadCache, false);
+    } catch (err) {
+      inventarioModalCompatibilidadCache = [];
+      renderCompatibilidadVehiculo([], false);
+    }
+  }
+
+  async function agregarCompatibilidadVehiculo() {
+    if (!inventarioModalProductoIdActual) return;
+    if (els.invCompatibilidadError) els.invCompatibilidadError.textContent = '';
+    const marcaVehiculo = els.invCompatibilidadMarca.value.trim();
+    const modelo = els.invCompatibilidadModelo.value.trim();
+    if (!marcaVehiculo || !modelo) {
+      if (els.invCompatibilidadError) els.invCompatibilidadError.textContent = 'Captura marca y modelo del vehículo.';
+      return;
+    }
+    try {
+      const res = await fetch(`${API_BASE}/admin/inventarios/productos/${inventarioModalProductoIdActual}/compatibilidad`, {
+        method: 'POST',
+        headers: { Authorization: getAuthHeader(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          marca_vehiculo: marcaVehiculo,
+          modelo,
+          anio_desde: els.invCompatibilidadAnioDesde.value || null,
+          anio_hasta: els.invCompatibilidadAnioHasta.value || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (els.invCompatibilidadError) els.invCompatibilidadError.textContent = data.error || 'No se pudo agregar.';
+        return;
+      }
+      els.invCompatibilidadMarca.value = '';
+      els.invCompatibilidadModelo.value = '';
+      els.invCompatibilidadAnioDesde.value = '';
+      els.invCompatibilidadAnioHasta.value = '';
+      cargarCompatibilidadVehiculo(inventarioModalProductoIdActual);
+    } catch (err) {
+      if (els.invCompatibilidadError) els.invCompatibilidadError.textContent = 'No se pudo conectar con el servidor.';
+    }
+  }
+
+  async function eliminarCompatibilidadVehiculo(compatibilidadId) {
+    if (!inventarioModalProductoIdActual) return;
+    try {
+      await fetch(`${API_BASE}/admin/inventarios/productos/${inventarioModalProductoIdActual}/compatibilidad/${compatibilidadId}`, {
+        method: 'DELETE',
+        headers: { Authorization: getAuthHeader() },
+      });
+    } finally {
+      cargarCompatibilidadVehiculo(inventarioModalProductoIdActual);
+    }
+  }
+
+  if (els.btnInvCompatibilidadAgregar) {
+    els.btnInvCompatibilidadAgregar.addEventListener('click', agregarCompatibilidadVehiculo);
+  }
+
   function abrirProductoModal(producto) {
     inventarioModalEditando = producto || null;
     // Punto 186: solo se fija el tipo al DAR DE ALTA (producto === null)
@@ -24763,6 +25378,21 @@
     aplicarVendidoPorPesoValor(producto ? Boolean(producto.vendido_por_peso) : null);
     els.invModalEstado.value = producto ? producto.estado : 'activo';
     els.invModalProveedor.value = producto ? producto.proveedor_principal || '' : '';
+    els.invModalMarca.value = producto ? producto.marca || '' : '';
+    inventarioModalProductoIdActual = producto ? producto.id : null;
+    aplicarVisibilidadCompatibilidadVehicular();
+    aplicarUsaLotesValor(producto ? Boolean(producto.usa_lotes) : null);
+    if (els.invModalCantidadMinimaPedido) {
+      els.invModalCantidadMinimaPedido.value = producto && producto.cantidad_minima_pedido !== null ? String(producto.cantidad_minima_pedido) : '';
+    }
+    if (tenantModoVenta === 'materiaprima') {
+      if (inventarioModalProductoIdActual) {
+        cargarPreciosVolumen(inventarioModalProductoIdActual);
+      } else {
+        inventarioModalPreciosVolumenCache = [];
+        renderPreciosVolumen([], true);
+      }
+    }
     els.invModalNotas.value = producto ? producto.notas || '' : '';
 
     // Punto 159 (Segmento B): la imagen se asocia por id — igual que el
@@ -24771,7 +25401,7 @@
     els.invModalImagenField.hidden = !producto;
     if (producto) mostrarEstadoImagenProducto(producto);
 
-    ['inv-modal-nombre', 'inv-modal-sku', 'inv-modal-codigo-barras', 'inv-modal-unidad', 'inv-modal-costo', 'inv-modal-precio', 'inv-modal-requiere-receta', 'inv-modal-vendido-por-peso'].forEach((id) =>
+    ['inv-modal-nombre', 'inv-modal-sku', 'inv-modal-codigo-barras', 'inv-modal-unidad', 'inv-modal-costo', 'inv-modal-precio', 'inv-modal-requiere-receta', 'inv-modal-vendido-por-peso', 'inv-modal-usa-lotes', 'inv-modal-cantidad-minima-pedido'].forEach((id) =>
       setFieldError(id, '')
     );
     els.invModalErrorGeneral.textContent = '';
@@ -24986,7 +25616,7 @@
       return;
     }
 
-    ['inv-modal-nombre', 'inv-modal-sku', 'inv-modal-codigo-barras', 'inv-modal-unidad', 'inv-modal-costo', 'inv-modal-precio', 'inv-modal-requiere-receta', 'inv-modal-vendido-por-peso'].forEach((id) =>
+    ['inv-modal-nombre', 'inv-modal-sku', 'inv-modal-codigo-barras', 'inv-modal-unidad', 'inv-modal-costo', 'inv-modal-precio', 'inv-modal-requiere-receta', 'inv-modal-vendido-por-peso', 'inv-modal-usa-lotes', 'inv-modal-cantidad-minima-pedido'].forEach((id) =>
       setFieldError(id, '')
     );
     els.invModalErrorGeneral.textContent = '';
@@ -25012,9 +25642,22 @@
       setFieldError('inv-modal-requiere-receta', 'Contesta si requiere receta médica.');
       return;
     }
-    if (inventarioModalTipoSeleccionado === 'producto' && tenantModoVenta === 'abarrotes' && inventarioModalVendidoPorPesoValor === null) {
+    if (inventarioModalTipoSeleccionado === 'producto' && ['abarrotes', 'materiaprima'].includes(tenantModoVenta) && inventarioModalVendidoPorPesoValor === null) {
       setFieldError('inv-modal-vendido-por-peso', 'Contesta si se vende por peso.');
       return;
+    }
+    if (inventarioModalTipoSeleccionado === 'producto' && tenantModoVenta === 'materiaprima' && inventarioModalUsaLotesValor === null) {
+      setFieldError('inv-modal-usa-lotes', 'Contesta si controla lotes/remesas.');
+      return;
+    }
+    let cantidadMinimaPedidoValor = null;
+    if (els.invModalCantidadMinimaPedido && els.invModalCantidadMinimaPedido.value.trim()) {
+      const minimo = Number(els.invModalCantidadMinimaPedido.value.trim());
+      if (!Number.isFinite(minimo) || minimo <= 0) {
+        setFieldError('inv-modal-cantidad-minima-pedido', 'Debe ser un número mayor a cero.');
+        return;
+      }
+      cantidadMinimaPedidoValor = minimo;
     }
 
     const payload = {
@@ -25035,6 +25678,9 @@
       vendido_por_peso: Boolean(inventarioModalVendidoPorPesoValor),
       estado: els.invModalEstado.value,
       proveedor_principal: els.invModalProveedor.value.trim() || null,
+      marca: els.invModalMarca.value.trim() || null,
+      usa_lotes: Boolean(inventarioModalUsaLotesValor),
+      cantidad_minima_pedido: cantidadMinimaPedidoValor,
       notas: els.invModalNotas.value.trim() || null,
     };
 
@@ -25176,7 +25822,22 @@
     const monedaUsd = Boolean(inventarioMovimientoProducto && inventarioMovimientoProducto.moneda === 'USD');
     els.invMovCostoWrap.hidden = !esEntrada || monedaUsd;
     els.invMovCostoUsdWrap.hidden = !esEntrada || !monedaUsd;
+    aplicarVisibilidadLoteMovimiento();
   }
+
+  // Arquitectura A, modo "materiaprima" (punto en curso): solo visible en
+  // ENTRADA 'compra'/'inventario_inicial' de un producto con
+  // usa_lotes=1 — mismos 2 tipos que registrarMovimiento() exige del
+  // lado del servidor (ver utils/inventario.js).
+  const TIPOS_MOV_QUE_EXIGEN_LOTE = ['compra', 'inventario_inicial'];
+  function aplicarVisibilidadLoteMovimiento() {
+    if (!els.invMovLoteWrap) return;
+    const esEntrada = inventarioMovimientoDireccion === 'entrada';
+    const usaLotes = Boolean(inventarioMovimientoProducto && inventarioMovimientoProducto.usa_lotes);
+    const tipoExigeLote = TIPOS_MOV_QUE_EXIGEN_LOTE.includes(els.invMovTipo.value);
+    els.invMovLoteWrap.hidden = !(esEntrada && usaLotes && tipoExigeLote);
+  }
+  if (els.invMovTipo) els.invMovTipo.addEventListener('change', aplicarVisibilidadLoteMovimiento);
 
   function actualizarPreviewCostoUsdMovimiento() {
     const co = Number(String(els.invMovCostoOriginal.value).replace(/,/g, ''));
@@ -25239,9 +25900,14 @@
     els.invMovCostoMxnPreview.textContent = '';
     els.invMovMotivo.value = '';
     els.invMovNotas.value = '';
+    if (els.invMovLoteNumero) els.invMovLoteNumero.value = '';
+    if (els.invMovLoteCaducidad) els.invMovLoteCaducidad.value = '';
+    if (els.invMovLoteProveedor) els.invMovLoteProveedor.value = '';
+    if (els.invMovErrorLote) els.invMovErrorLote.textContent = '';
     setFieldError('inv-mov-cantidad', '');
     setFieldError('inv-mov-costo-usd', '');
     els.invMovErrorGeneral.textContent = '';
+    aplicarVisibilidadLoteMovimiento();
     aplicarTooltipsCampoAyuda(els.invMovimientoModalOverlay);
     els.invMovimientoModalOverlay.hidden = false;
     els.invMovCantidad.focus();
@@ -25297,6 +25963,23 @@
       }
     }
 
+    // Arquitectura A, modo "materiaprima" (punto en curso): lote/remesa —
+    // solo cuando el campo está visible (mismo criterio exacto que
+    // aplicarVisibilidadLoteMovimiento, no un segundo cálculo distinto).
+    let lotePayload = null;
+    if (els.invMovLoteWrap && !els.invMovLoteWrap.hidden) {
+      const numeroLote = els.invMovLoteNumero.value.trim();
+      if (!numeroLote) {
+        if (els.invMovErrorLote) els.invMovErrorLote.textContent = 'El número de lote es obligatorio.';
+        return;
+      }
+      lotePayload = {
+        numero_lote: numeroLote,
+        fecha_caducidad: els.invMovLoteCaducidad.value || null,
+        proveedor_lote: els.invMovLoteProveedor.value.trim() || null,
+      };
+    }
+
     const payload = {
       producto_id: inventarioMovimientoProducto.id,
       tipo: els.invMovTipo.value,
@@ -25306,6 +25989,7 @@
       tipo_cambio: tipoCambio,
       motivo: els.invMovMotivo.value.trim() || null,
       notas: els.invMovNotas.value.trim() || null,
+      lote: lotePayload,
     };
 
     els.btnInvMovGuardar.disabled = true;

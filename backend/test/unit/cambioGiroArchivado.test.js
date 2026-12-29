@@ -29,17 +29,24 @@ describe('utils/cambioGiroArchivado.js', () => {
   afterEach(() => jest.clearAllMocks());
 
   describe('marcarArchivadoGiro', () => {
-    test('nada archivado todavía: marca las 3 tablas y regresa los conteos reales', async () => {
+    test('nada archivado todavía: marca TODAS las tablas archivables y regresa los conteos reales', async () => {
+      // Conteos derivados de TABLAS_ARCHIVABLES (nunca copiados a mano, ver
+      // punto 407) para que agregar una tabla nueva al array no rompa este
+      // test en silencio.
+      const conteosEsperados = {};
+      const resultadosUpdate = TABLAS_ARCHIVABLES.map((tabla, i) => {
+        const n = (i + 1) * 5;
+        conteosEsperados[tabla] = n;
+        return [{ affectedRows: n }];
+      });
       const poolTenant = mockPoolTenant([
         [[{ n: 0 }]], // check "ya pendiente"
-        [{ affectedRows: 5 }], // UPDATE productos
-        [{ affectedRows: 12 }], // UPDATE ordenes_compra
-        [{ affectedRows: 3 }], // UPDATE movimientos_inventario
+        ...resultadosUpdate,
       ]);
 
       const conteos = await marcarArchivadoGiro(poolTenant, ahora);
 
-      expect(conteos).toEqual({ productos: 5, ordenes_compra: 12, movimientos_inventario: 3 });
+      expect(conteos).toEqual(conteosEsperados);
       const llamadas = poolTenant.query.mock.calls.map((c) => c[0]);
       for (const tabla of TABLAS_ARCHIVABLES) {
         expect(llamadas.some((q) => q.includes(`UPDATE ${tabla} SET archivado_giro_en = ?`))).toBe(true);
@@ -55,16 +62,18 @@ describe('utils/cambioGiroArchivado.js', () => {
   });
 
   describe('restaurarArchivadoGiro', () => {
-    test('restaura las 3 tablas y regresa cuántas filas volvieron a quedar activas', async () => {
-      const poolTenant = mockPoolTenant([
-        [{ affectedRows: 5 }],
-        [{ affectedRows: 12 }],
-        [{ affectedRows: 3 }],
-      ]);
+    test('restaura TODAS las tablas archivables y regresa cuántas filas volvieron a quedar activas', async () => {
+      const conteosEsperados = {};
+      const resultadosUpdate = TABLAS_ARCHIVABLES.map((tabla, i) => {
+        const n = (i + 1) * 5;
+        conteosEsperados[tabla] = n;
+        return [{ affectedRows: n }];
+      });
+      const poolTenant = mockPoolTenant(resultadosUpdate);
 
       const conteos = await restaurarArchivadoGiro(poolTenant);
 
-      expect(conteos).toEqual({ productos: 5, ordenes_compra: 12, movimientos_inventario: 3 });
+      expect(conteos).toEqual(conteosEsperados);
       const llamadas = poolTenant.query.mock.calls.map((c) => c[0]);
       for (const tabla of TABLAS_ARCHIVABLES) {
         expect(llamadas.some((q) => q.includes(`UPDATE ${tabla} SET archivado_giro_en = NULL`))).toBe(true);

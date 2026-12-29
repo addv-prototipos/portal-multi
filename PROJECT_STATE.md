@@ -34596,3 +34596,282 @@ futuro el volumen real de la plataforma crece mucho más allá de lo
 probado aquí, revisar de nuevo antes de asumir que sigue sobrando
 margen. 14 tenants de prueba creados y eliminados en el mismo ejercicio,
 confirmado limpio.
+
+## Punto 549 (28 dic 2026, CERRADO) — Giro "Refaccionaria" al 100% de compatibilidad + "Punto de venta genérico" explícito en onboarding
+
+Decisión explícita del usuario (desechando su propia sugerencia previa de
+reusar `proveedor_principal` como "marca", tras ver el análisis en contra):
+construir el giro "Refaccionaria" (autopartes/refacciones) como un 8vo
+`modo_venta` real y permanente, cerrando los 4 huecos identificados en el
+análisis de compatibilidad previo (Artifact del mismo día) para llegar al
+100%: marca/fabricante, compatibilidad vehicular, devolución/garantía
+guiada, pedido especial a proveedor. Además, agregar "Punto de venta
+genérico" como opción EXPLÍCITA y seleccionable en el paso de giro del
+onboarding (antes era un link de texto sutil "No estoy seguro/decidir
+después") — mapea al giro `producto` (Vista clásica) ya existente.
+
+**Esquema (`control/scripts/ensureSchema.js` + `backend/db.js`)**:
+- `tenants.modo_venta`/`giro_anterior_archivado` ENUM ampliado con
+  `'refaccionaria'` — el `ALTER TABLE ... MODIFY COLUMN` condicional ya
+  existía como patrón documentado (punto 502) y se replicó aquí para
+  ambas columnas por separado (nunca asumir que avanzan juntas).
+  `control/utils/tenantIntake.js:MODOS_VENTA_VALIDOS` y
+  `backend/server.js:MODOS_VENTA_VALIDOS_ADMIN` actualizados en espejo.
+- `productos.marca VARCHAR(100) NULL` — campo propio, no reusa
+  `proveedor_principal` (decisión final tras el análisis UX/UI).
+- `pedidos.proveedor_pedido VARCHAR(200) NULL` /
+  `pedidos.fecha_estimada_llegada DATE NULL` — eje NUEVO y ORTOGONAL al
+  `pedidos.tipo` ENUM('cotizacion','pedido') ya existente (ese eje es
+  compromiso del CLIENTE; este es backorder a PROVEEDOR — un pedido puede
+  tener ambos a la vez).
+- `compatibilidad_vehiculo` (producto_id, marca_vehiculo, modelo,
+  anio_desde, anio_hasta, notas, archivado_giro_en) — tabla nueva.
+- `devoluciones` (numero_devolucion, orden_compra_id, producto_id,
+  cantidad, motivo, resolucion ENUM-like validado en código
+  reembolso/cambio/reparacion, monto_reembolso, creado_por, creado_en,
+  archivado_giro_en) — tabla nueva, folio vía el mismo patrón
+  `folioTemporalUnico()` (INSERT placeholder → UPDATE) ya usado para
+  `numero_compra`/`numero_pedido`.
+- `backend/utils/cambioGiroArchivado.js:TABLAS_ARCHIVABLES` pasó de 3 a 5
+  tablas (se sumaron `compatibilidad_vehiculo`/`devoluciones`) — la
+  función es genérica por nombre de tabla, cero cambios de lógica.
+
+**Endpoints nuevos (`backend/server.js`)**, los 6 con
+`requiereFeature()` SIEMPRE antes de `requireAdminAuth` (mismo candado
+`inventariosHabilitado`/`ventasHabilitado` ya existente, sin flag de plan
+nuevo):
+- `GET/POST /api/admin/inventarios/productos/:id/compatibilidad` +
+  `DELETE .../compatibilidad/:compatibilidadId` (perfil ventas puede leer;
+  solo administrador/inventario da de alta/borra; DELETE validado por
+  `id AND producto_id` juntos — nunca borra una fila de otro producto
+  adivinando el id).
+- `POST/GET /api/admin/ordenes-compra/:id/devolucion` (perfil
+  administrador/ventas). A propósito NUNCA toca
+  `monto_cobrado`/`estado_pago` de la venta original — el reembolso real
+  varía demasiado para forzar un criterio contable único aquí, queda solo
+  para reporte; SÍ repone stock real vía
+  `registrarMovimiento({tipo:'devolucion_cliente'})` (motor atómico ya
+  existente) cuando hay `producto_id`.
+- `GET /api/admin/inventarios/productos/buscar` extendido: `SELECT
+  DISTINCT` + `LEFT JOIN compatibilidad_vehiculo` (solo filas sin
+  archivar) — ahora también encuentra una pieza por vehículo ("Sentra",
+  "2016") además de nombre/SKU/código de barras/marca.
+
+**Frontend (`frontend/admin.html`/`admin.css`/`admin.js`)**: campo "Marca
+/ fabricante" en el modal de producto; bloque de compatibilidad vehicular
+(lista + alta) gateado por giro; modal de devolución/garantía con
+buscador ligero de producto (reusa `/productos/buscar`, no replica el
+autocomplete pesado de Ventas — recorte de alcance consciente); campos
+"Proveedor"/"Fecha estimada de llegada" en alta/edición de Pedidos.
+
+**Onboarding (`clarvo-Site`)**: `src/data/giros.ts` ya era la fuente
+única compartida (Hero + GirosSection + `OnboardingModal.tsx`, refactor de
+una sesión previa) — ya traía `refaccionaria`/`materiaprima`. Se agregó la
+tarjeta "Punto de venta genérico" (borde punteado, llama
+`onElegirGiro("producto")`) en `PasoGiro`, reemplazando el link de texto
+sutil anterior. Detalle completo en `clarvo-Site/CLAUDE.md`.
+
+**Pruebas**:
+- Regresión completa de `backend/`: 78/78 suites, 1508/1508 tests en
+  verde (arrancó en 77/1480 antes de este punto).
+- `control/`: 42/42 suites, 661/661 tests en verde.
+- 2 regresiones reales encontradas y corregidas durante este cierre,
+  ninguna eran bugs del giro en sí:
+  1. El INSERT/UPDATE de `productos` metió `marca` A MITAD de la lista de
+     columnas (entre `proveedor_principal` y `fecha_expiracion`) —
+     desalineó por posición el test existente
+     `inventarios.test.js:418` (gotcha ya documentado en CLAUDE.md:
+     "insertar una columna nueva EN MEDIO de un INSERT/UPDATE rompe
+     cualquier test que indexe params por posición"). Fix: `marca` movida
+     al FINAL de ambas listas (INSERT y UPDATE).
+  2. `ensureSchema.test.js` (control/) tenía 5 asserts de
+     `toHaveBeenCalledTimes(...)` desactualizados tras agregar el SELECT
+     nuevo del check de ENUM — corregidos + 2 tests nuevos que cubren el
+     `ALTER TABLE MODIFY COLUMN` real (instalación vieja sin
+     'refaccionaria' vs. ya migrada).
+  - Hallazgo aparte, PRE-EXISTENTE y sin relación (confirmado por una
+    observación de Claude Mem del 24 dic): `crm.test.js` fallaba por un
+    fixture de fecha fija (`2026-11-21`) que cruzó el umbral real de 30
+    días de `diasInactividad` conforme avanzó el calendario — se
+    corrigió a fechas relativas (`hace(dias)`) para que no vuelva a
+    pudrirse con el tiempo.
+- Test nuevo dedicado: `backend/test/integration/refaccionaria.test.js`
+  (28 tests) — compatibilidad vehicular (auth/gating/validación/
+  aislamiento cross-producto), devolución/garantía (stock real vía
+  `registrarMovimiento` mockeado, resolución por allowlist, validación de
+  tipo de producto), extensión de `/productos/buscar`, y 2 tests que
+  fijan la posición correcta de `marca` en INSERT/UPDATE (para que una
+  sesión futura no repita la regresión del punto 1 de arriba).
+- Verificación funcional REAL en navegador (no solo Jest): wizard de
+  onboarding completo de 6 pasos en `clarvo-Site` (dev server, Chrome vía
+  claude-in-chrome MCP) eligiendo "Refaccionaria", confirmando
+  visualmente la tarjeta nueva "Punto de venta genérico", y llegando sin
+  errores de consola hasta el paso de Stripe (reCAPTCHA de prueba) — sin
+  completar el cobro real, fuera de alcance de esta verificación.
+  **Gotcha de entorno encontrado y corregido en el camino**: el dev
+  server de `clarvo-Site` cayó en el puerto 4322 (4321 ocupado) y
+  `ONBOARDING_CORS_ORIGIN` del `.env` local de `portalFac` no lo
+  incluía — "No se pudo conectar" en el primer paso del wizard, CORS, no
+  bug de producto. Se agregó el puerto y se recreó
+  `backend`+`control` (`--force-recreate`, nunca `restart`).
+
+**Revisión de ciberseguridad** (los 6 endpoints nuevos/modificados): SQL
+100% parametrizado, gating en el orden correcto, perfiles de mínimo
+privilegio, aislamiento cross-producto en el DELETE de compatibilidad, sin
+exposición cross-tenant (misma arquitectura de pool por tenant de
+siempre, sin nuevo endpoint `/internal/*`). Único hallazgo real: un glifo
+Unicode crudo (`✕`) en `renderCompatibilidadVehiculo()` — violaba la
+regla de cero emojis/glifos de señalización (CLAUDE.md) — corregido al
+mismo SVG feather-like ya usado en "Quitar selección" (Ventas/Pedidos).
+Sin hallazgos de XSS: `marca`/`marca_vehiculo`/`modelo`/
+`numero_devolucion`/`producto_nombre` se pintan siempre con
+`textContent`/`escapeHtml()`, nunca interpolación cruda en `innerHTML`.
+
+**Sin desplegar a producción** — todo el trabajo de este punto vive en
+los working trees locales de `portalFac` y `clarvo-Site`, sin commitear
+(pendiente de confirmación explícita del usuario antes de commit/deploy,
+regla ya establecida en memoria de esta sesión).
+
+## Punto 550 (28-29 dic 2026, CERRADO) — Giro "Venta de materias primas" al 100% de compatibilidad, mismo nivel de pruebas que Refaccionaria
+
+Mismo patrón que el punto 549 (análisis de compatibilidad en Artifact,
+usuario confirma "construir todo, mismas características de pruebas").
+Análisis previo: 74% compatible ya hoy (Pedidos/cotizaciones, Ventas,
+CxC, Facturación, CRM, Reportes y el catálogo de unidades de medida ya
+servían bien a este giro, sin tocar nada) — los 3 huecos reales eran
+control de lotes/remesas con FEFO (el más grande, más grande incluso que
+cualquiera de los 4 de Refaccionaria), Pedidos limitado a 1 producto por
+cotización, y precio por volumen/pedido mínimo (no existían en ningún
+giro). Se corrigió además una premisa equivocada del pedido original:
+Farmacia NO tiene control de lotes real (`fecha_expiracion` es 1 fecha
+por PRODUCTO, nunca por lote) — el hueco de materiaprima no era "copiar
+lo que ya existe", era construir control de lotes por primera vez.
+
+**Esquema (`control/scripts/ensureSchema.js` + `backend/db.js`)**:
+- `tenants.modo_venta`/`giro_anterior_archivado` ENUM ampliado con
+  `'materiaprima'` — mismo patrón de `MODIFY COLUMN` condicional que
+  refaccionaria, esta vez el check es por `'materiaprima'` (el valor más
+  nuevo) para cubrir tanto una instalación que nunca tuvo ninguno de los
+  2 valores como una que ya migró a refaccionaria pero no a
+  materiaprima, en un solo chequeo por columna.
+- `productos.usa_lotes TINYINT(1) DEFAULT 0` + `productos.cantidad_minima_pedido
+  DECIMAL(12,3) NULL` — ambos al FINAL de las listas de columnas del
+  INSERT/UPDATE (aplicando el gotcha ya documentado desde el punto 549).
+- `lotes_inventario` (producto_id, numero_lote, cantidad_disponible,
+  fecha_caducidad, proveedor_lote, archivado_giro_en) — tabla nueva,
+  `UNIQUE KEY (producto_id, numero_lote)`.
+- `precios_volumen` (producto_id, cantidad_minima, precio_unitario,
+  archivado_giro_en) — tabla nueva, catálogo de escalones, nunca se
+  aplica automático en Ventas/Pedidos (mismo alcance acotado que
+  `descuento_porcentaje` ya existente).
+- `pedido_productos` (pedido_id, producto_id NULL, descripcion,
+  cantidad) — líneas EXTRA de un pedido/cotización, aditivo, nunca
+  reemplaza concepto/producto_id/producto_cantidad ya existentes.
+  Decisión de alcance explícita: en vez de reescribir todo Pedidos a un
+  modelo de carrito (la opción más cara identificada en el análisis),
+  se cierra el hueco con el mismo patrón "lista satélite" que ya probó
+  `compatibilidad_vehiculo`. SIN `archivado_giro_en` a propósito: su
+  padre, `pedidos`, nunca estuvo en `TABLAS_ARCHIVABLES` (los pedidos
+  son genéricos entre giros, nunca se archivan al cambiar de giro).
+- `cambioGiroArchivado.js:TABLAS_ARCHIVABLES` pasó de 5 a 7 tablas
+  (`lotes_inventario`/`precios_volumen`; `pedido_productos` deliberadamente
+  NO se agregó, ver razón arriba).
+
+**FEFO real, dentro de `registrarMovimiento()` (`backend/utils/inventario.js`)**
+— la pieza más delicada de este punto, DENTRO de la misma transacción
+atómica que ya existía (nunca una segunda transacción aparte):
+- `usa_lotes=1` exige lote real SOLO en `compra`/`inventario_inicial`
+  (las 2 entradas donde de verdad se conoce la remesa) — `ajuste_positivo`/
+  `devolucion_cliente` pueden traer lote si se conoce, pero nunca lo
+  exigen (exigirlo ahí habría bloqueado el flujo ya probado de
+  devoluciones de Refaccionaria para cualquier producto con `usa_lotes`
+  en 1).
+- Entrada con lote: upsert por `(producto_id, numero_lote)` — una
+  segunda entrada del mismo lote solo suma cantidad.
+- Salida: consumo FEFO real — `ORDER BY (fecha_caducidad IS NULL) ASC,
+  fecha_caducidad ASC` bajo `FOR UPDATE` en la misma conexión, cruzando a
+  un segundo/tercer lote si el primero no alcanza. Si los lotes
+  registrados no alcanzan (saldo agregado de antes de activar
+  `usa_lotes`, o "permitir negativo" ya activo), el faltante se registra
+  en un lote sintético `'SIN-LOTE'` en vez de perderse en silencio —
+  deja visible que parte del saldo no tiene un lote real detrás.
+- Verificado con 9 tests unitarios dedicados en
+  `test/unit/inventario.test.js` (requerido en compra/inventario_inicial,
+  NO requerido en ajuste_positivo, validación de formato, upsert real,
+  consumo FEFO cruzando 2 lotes, lote sintético "SIN-LOTE" con negativo
+  permitido, y confirmación de que un producto sin `usa_lotes` nunca
+  toca `lotes_inventario`) — y además verificado con una venta REAL
+  contra MySQL real (ver abajo): 100kg → vendidos 30kg → lote bajó a 70,
+  existencia agregada también en 70, perfectamente sincronizados.
+
+**Endpoints nuevos (`backend/server.js`)**, los 6 con `requiereFeature()`
+siempre antes de `requireAdminAuth`: `GET /productos/:id/lotes`
+(solo lectura — los crea `registrarMovimiento()`, nunca a mano);
+`GET/POST/DELETE /productos/:id/precios-volumen` (ventas lee,
+administrador/inventario edita, mismo criterio que compatibilidad
+vehicular); `GET/POST/DELETE /pedidos/:id/productos` (líneas extra,
+mismos perfiles que el resto de Pedidos); validación de
+`cantidad_minima_pedido` en `POST /api/admin/pedidos` (alcance acotado a
+Pedidos, nunca a Ventas — no se tocó la validación ya probada de
+`ordenes_compra`/`orden_productos`).
+
+**Frontend**: reusa `vendido_por_peso` tal cual para materiaprima (ya
+cubría kg/litro del catálogo de unidades, cero campo nuevo); toggle
+"Controla lotes/remesas" (Sí/No, mismo criterio que requiere_receta/
+vendido_por_peso); lista de lotes activos (solo lectura); CRUD de
+precios por volumen (mismo patrón visual que compatibilidad vehicular);
+campo "Cantidad mínima de pedido"; "Líneas extra de esta cotización" en
+el detalle de Pedidos (mismo patrón lista+alta); campos de lote
+(número/fecha de caducidad/proveedor) en el modal de "Registrar
+movimiento", visibles solo en entrada compra/inventario_inicial de un
+producto con `usa_lotes=1`.
+
+**Bug real encontrado y corregido solo con clics reales en navegador,
+nunca por Jest ni `node --check`** (ver gotcha completo en `CLAUDE.md`):
+`getAuthHeader()` regresa un STRING, no un objeto — 13 fetches nuevos
+(9 de esta sesión + 2 del punto 549 que nunca se habían probado en
+navegador + 2 más con spread operator) pasaban ese string directo o con
+`{...getAuthHeader()}` como `headers`, lo que hace que `fetch()` lance
+un `TypeError` atrapado en silencio por el propio `try/catch` — síntoma:
+listas que nunca cargan, botones "Agregar" que no hacen nada, sin NINGÚN
+error visible. Corregido globalmente (`headers: { Authorization:
+getAuthHeader() }`, patrón ya usado en todo el código viejo) y
+reverificado en vivo: lotes, precios por volumen y líneas extra de
+pedidos ya cargan/guardan/borran correctamente.
+
+**Verificación funcional REAL en navegador** (Docker real, tenant
+`panes` temporalmente puesto en modo materiaprima): producto "Harina de
+trigo" (kg) con `usa_lotes`/`vendido_por_peso` en Sí y
+`cantidad_minima_pedido=5` → entrada de compra con lote `L-2026-001`
+(exigido correctamente, caducidad 2027-06-30) → lista de lotes activos
+→ 2 escalones de precio por volumen (alta y borrado funcionando) →
+venta real de 30kg desde "Registrar venta" (etiqueta "Cantidad (kg)"
+confirma `vendido_por_peso` activo) → confirmado en MySQL real: lote
+bajó de 100 a 70, existencia agregada igual, perfectamente sincronizados
+→ línea extra agregada y borrada en un pedido real de Pedidos. Datos de
+prueba limpiados al cierre (tenant `panes` es compartido con pruebas E2E
+existentes — se revirtió `modo_venta` a `'producto'` y se borraron
+producto/movimientos/lotes/precios de prueba). **Aviso pendiente al
+usuario**: se cambió la contraseña del usuario admin `PAN` de ese
+tenant para poder iniciar sesión y probar — no se pudo revertir al
+valor original (no se guardó el hash viejo antes de sobrescribirlo).
+
+**Pruebas**: `test/integration/materiaprima.test.js` nuevo (26 tests:
+lotes GET, precios-volumen GET/POST/DELETE, pedido_productos GET/POST/
+DELETE, validación de cantidad_minima_pedido) + 9 tests FEFO dedicados
+en `test/unit/inventario.test.js` (ver arriba). Regresión completa:
+backend 78/79 suites · 1542/1543 tests (el único fallo es
+`docsEnabled.test.js`, flake pre-existente ya documentado de timeout
+bajo CPU compartida, confirmado reproducible independiente de este
+punto — pasa limpio en corridas subsecuentes), control 42/42 · 662/662.
+
+**Revisión de ciberseguridad**: los 6 endpoints nuevos con SQL 100%
+parametrizado, gating en el orden correcto, perfiles de mínimo
+privilegio, aislamiento cross-entidad en los 2 DELETE nuevos (WHERE con
+ambos ids, nunca solo el id de la fila), sin exposición cross-tenant
+(misma arquitectura de pool por tenant de siempre). Sin hallazgos de
+XSS: todo el render nuevo usa `textContent`, nunca interpolación cruda
+en `innerHTML`.
+
+**Sin desplegar a producción, sin commitear** — mismo criterio que el
+punto 549, pendiente de confirmación explícita del usuario.

@@ -132,6 +132,12 @@ async function registrarMovimiento(opts) {
     documentoOrigen = null,
     ubicacionNota = null,
     idempotencyKey = null,
+    // Arquitectura A, modo "materiaprima" (punto en curso): lote/remesa de
+    // ESTA entrada — solo aplica cuando el producto tiene `usa_lotes = 1`
+    // (ver §0.5 abajo, misma transacción atómica). `numeroLote` identifica
+    // el lote (upsert por producto+numero_lote); `fechaCaducidad` opcional
+    // (no todo insumo caduca); `proveedorLote` solo informativo.
+    lote = null,
   } = opts || {};
 
   if (!TIPOS_VALIDOS.includes(tipo)) {
@@ -168,6 +174,29 @@ async function registrarMovimiento(opts) {
     if (!Number.isFinite(tipoCambioNum) || tipoCambioNum <= 0) {
       return { error: 'INV_TIPO_CAMBIO_INVALIDO', mensaje: 'El tipo de cambio debe ser un número mayor a cero.' };
     }
+  }
+
+  // Validación de forma del lote (si viene) — igual que el resto de este
+  // bloque, antes de abrir la transacción. Si el producto de verdad
+  // exige lote (`usa_lotes`), eso solo se sabe con la fila ya bloqueada
+  // más abajo — aquí solo se valida lo que SÍ vino en el body.
+  let numeroLoteLimpio = null;
+  let fechaCaducidadLoteLimpia = null;
+  let proveedorLoteLimpio = null;
+  const hayLote = lote !== null && lote !== undefined && typeof lote === 'object';
+  if (hayLote) {
+    numeroLoteLimpio = sanitizeText(lote.numeroLote, 80);
+    if (!numeroLoteLimpio) {
+      return { error: 'INV_LOTE_INVALIDO', mensaje: 'El número de lote es obligatorio.' };
+    }
+    if (lote.fechaCaducidad) {
+      const texto = String(lote.fechaCaducidad).trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(texto)) {
+        return { error: 'INV_LOTE_INVALIDO', mensaje: 'Fecha de caducidad del lote inválida.' };
+      }
+      fechaCaducidadLoteLimpia = texto;
+    }
+    proveedorLoteLimpio = lote.proveedorLote ? sanitizeText(lote.proveedorLote, 200) : null;
   }
 
   const motivoLimpio = motivo ? sanitizeText(motivo, 255) : null;
@@ -216,7 +245,7 @@ async function registrarMovimiento(opts) {
     }
 
     const [productos] = await conexion.query(
-      `SELECT p.id, p.tipo AS tipo_producto, p.costo_promedio, p.moneda,
+      `SELECT p.id, p.tipo AS tipo_producto, p.costo_promedio, p.moneda, p.usa_lotes,
               um.nombre AS unidad_nombre, um.permite_decimales
          FROM productos p
          JOIN unidades_medida um ON um.id = p.unidad_id
@@ -244,6 +273,25 @@ async function registrarMovimiento(opts) {
       return {
         error: 'INV_CANTIDAD_DEBE_SER_ENTERA',
         mensaje: `"${producto.unidad_nombre}" es una unidad de conteo — la cantidad debe ser un número entero, sin decimales.`,
+      };
+    }
+
+    // Arquitectura A, modo "materiaprima" (punto en curso): un producto
+    // con `usa_lotes = 1` exige lote real SOLO en 'compra'/
+    // 'inventario_inicial' — las 2 entradas donde de verdad se conoce la
+    // remesa real al capturar. 'ajuste_positivo'/'devolucion_cliente'
+    // pueden traer lote si se conoce, pero nunca lo exigen (un ajuste de
+    // conteo o una devolución de cliente no siempre tienen un lote
+    // identificable a mano — exigirlo ahí habría bloqueado el flujo ya
+    // probado de devoluciones de Refaccionaria para cualquier producto
+    // con `usa_lotes` en 1). Nunca aplica a salidas (ahí el lote se
+    // decide solo, ver abajo) ni a productos sin el flag.
+    const tiposQueExigenLote = ['compra', 'inventario_inicial'];
+    if (esEntrada && producto.usa_lotes && tiposQueExigenLote.includes(tipo) && !hayLote) {
+      await conexion.rollback();
+      return {
+        error: 'INV_LOTE_REQUERIDO',
+        mensaje: 'Este producto requiere capturar el número de lote en cada entrada.',
       };
     }
 
@@ -290,13 +338,17 @@ async function registrarMovimiento(opts) {
     const existenciaAnterior = Number(existenciasFilas[0].disponible);
 
     let existenciaPosterior;
+    // Hoisteado fuera del if/else (antes vivía solo dentro del bloque de
+    // salida) para reusarlo en el consumo FEFO de lotes más abajo — mismo
+    // criterio de negativo permitido, una sola fuente de verdad, nunca
+    // dos checks independientes que puedan desincronizarse.
+    let permiteNegativo = null;
     if (esEntrada) {
       existenciaPosterior = existenciaAnterior + cant;
     } else {
       existenciaPosterior = existenciaAnterior - cant;
       if (existenciaPosterior < 0) {
-        // eslint-disable-next-line no-await-in-loop
-        const permiteNegativo = await negativoPermitido();
+        permiteNegativo = await negativoPermitido();
         if (!permiteNegativo) {
           await conexion.rollback();
           return {
@@ -348,6 +400,84 @@ async function registrarMovimiento(opts) {
       'UPDATE existencias SET disponible = ?, actualizado_en = ? WHERE producto_id = ? AND almacen_id = ?',
       [existenciaPosterior, ahora, productoId, almacenId]
     );
+
+    // Arquitectura A, modo "materiaprima" (punto en curso): bookkeeping de
+    // lotes, DENTRO de la misma transacción que ya actualizó existencias
+    // — nunca una segunda transacción aparte, para que un fallo a medio
+    // camino no deje el saldo agregado y el saldo por lote
+    // desincronizados. Solo corre cuando `producto.usa_lotes` es verdad;
+    // el resto del catálogo de cualquier giro no entra nunca a este
+    // bloque (cero cambio de comportamiento para ellos).
+    if (producto.usa_lotes && esEntrada && hayLote) {
+      // Upsert por (producto_id, numero_lote) — una segunda entrada del
+      // MISMO lote (ej. llegó más mercancía de la misma remesa) solo
+      // suma cantidad; la fecha de caducidad/proveedor se actualiza al
+      // último valor capturado (last-write-wins, decisión simple a
+      // propósito — no se espera que un lote cambie de caducidad entre
+      // capturas reales).
+      await conexion.query(
+        `INSERT INTO lotes_inventario
+          (producto_id, numero_lote, cantidad_disponible, fecha_caducidad, proveedor_lote, creado_en, actualizado_en)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           cantidad_disponible = cantidad_disponible + VALUES(cantidad_disponible),
+           fecha_caducidad = VALUES(fecha_caducidad),
+           proveedor_lote = VALUES(proveedor_lote),
+           actualizado_en = VALUES(actualizado_en)`,
+        [productoId, numeroLoteLimpio, cant, fechaCaducidadLoteLimpia, proveedorLoteLimpio, ahora, ahora]
+      );
+    } else if (producto.usa_lotes && !esEntrada) {
+      // Consumo FEFO ("First Expired, First Out"): el lote que caduca
+      // antes se vacía primero — nunca el que se registró primero (eso
+      // sería FIFO, no aplica a perecederos). Los lotes sin fecha de
+      // caducidad (NULL) se consumen AL FINAL (nunca caducan, así que no
+      // hay urgencia). `FOR UPDATE` bajo la MISMA conexión/transacción
+      // que ya bloqueó productos/existencias arriba.
+      const [lotesDisponibles] = await conexion.query(
+        `SELECT id, cantidad_disponible FROM lotes_inventario
+          WHERE producto_id = ? AND archivado_giro_en IS NULL AND cantidad_disponible > 0
+          ORDER BY (fecha_caducidad IS NULL) ASC, fecha_caducidad ASC, id ASC
+          FOR UPDATE`,
+        [productoId]
+      );
+      let restante = cant;
+      for (const loteFila of lotesDisponibles) {
+        if (restante <= 0) break;
+        const disponibleLote = Number(loteFila.cantidad_disponible);
+        const consumir = Math.min(restante, disponibleLote);
+        // eslint-disable-next-line no-await-in-loop
+        await conexion.query(
+          'UPDATE lotes_inventario SET cantidad_disponible = cantidad_disponible - ?, actualizado_en = ? WHERE id = ?',
+          [consumir, ahora, loteFila.id]
+        );
+        restante -= consumir;
+      }
+      // Lo que los lotes registrados no alcanzaron a cubrir (solo puede
+      // pasar si el saldo agregado ya venía de antes de activar
+      // `usa_lotes`, o si "permitir negativo" ya está activo — el check
+      // de arriba ya lo habría rechazado si no) se registra en un lote
+      // sintético "SIN-LOTE" en vez de perder el rastro en silencio —
+      // deja visible, en el detalle del producto, que parte del saldo no
+      // tiene un lote real detrás.
+      if (restante > 0) {
+        await conexion.query(
+          `INSERT INTO lotes_inventario
+            (producto_id, numero_lote, cantidad_disponible, fecha_caducidad, proveedor_lote, creado_en, actualizado_en)
+           VALUES (?, 'SIN-LOTE', ?, NULL, NULL, ?, ?)
+           ON DUPLICATE KEY UPDATE
+             cantidad_disponible = cantidad_disponible + VALUES(cantidad_disponible),
+             actualizado_en = VALUES(actualizado_en)`,
+          [productoId, -restante, ahora, ahora]
+        );
+      }
+    }
+    // Caso restante (producto.usa_lotes && esEntrada && !hayLote): entrada
+    // 'ajuste_positivo'/'devolucion_cliente' sin lote capturado — se deja
+    // sin tocar `lotes_inventario` a propósito, nunca se inventa un lote
+    // que no se conoce (mismo criterio que "nunca inventar un dato que no
+    // se tiene"). Y si `producto.usa_lotes` es 0 (el resto del catálogo,
+    // de cualquier giro), ninguna de las 2 ramas de arriba corre nunca —
+    // cero cambio de comportamiento para ellos.
 
     const respuesta = {
       movimientoId,

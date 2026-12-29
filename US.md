@@ -1825,3 +1825,109 @@ revele por casualidad.
   completo sin responder nada, nginx incluido.
 - Verificado contra `onboarding_borradores` que la caída de 34h no dejó ninguna alta real a medias
   — cero impacto en pagos, solo en la capacidad de enterarse a tiempo de una caída futura.
+
+## 33. Giro "Refaccionaria" al 100% + Punto de venta genérico explícito (28 dic 2026, trabajo local sin desplegar)
+
+### US-137 — Vender refacciones/autopartes con los campos que ese giro de verdad necesita *(IMPLEMENTADA — punto 549)*
+Como **dueño de una refaccionaria**, quiero capturar la marca/fabricante de cada pieza, qué
+vehículos son compatibles con ella, y registrar una devolución o pedir una pieza que no tengo en
+stock, para que el sistema refleje cómo opero de verdad y no me obligue a forzar mi catálogo en el
+molde genérico de "Vista clásica".
+
+**Criterios de aceptación:**
+- `modo_venta = 'refaccionaria'` es un giro real y permanente (8vo del catálogo), no un
+  subconjunto de "Vista clásica" — mismo nivel que farmacia/abarrotes/eventos/salón/bebidas.
+- Campo "Marca / fabricante" propio por producto (nunca reusa el campo "Proveedor" — análisis de
+  UX/UI confirmó que son conceptos distintos para el usuario: quién se lo vendió vs. quién lo
+  fabricó).
+- Compatibilidad vehicular: cada producto puede listar 1+ vehículos (marca, modelo, año desde/
+  hasta, notas); el buscador de Ventas encuentra la pieza buscando por el vehículo ("Sentra 2016"),
+  no solo por nombre/SKU.
+- Devolución/garantía ligada a la venta original: motivo, resolución (reembolso/cambio/reparación),
+  monto de reembolso para reporte, y SI hay producto de inventario ligado, repone el stock real de
+  forma atómica — nunca un ajuste manual aparte.
+- Pedido especial a proveedor: un pedido puede marcar que una pieza se pidió a un proveedor
+  externo con fecha estimada de llegada — eje independiente de si ya es cotización o pedido en
+  firme (un pedido puede ser ambos a la vez).
+- Candado de feature por tenant/plan: ninguno nuevo — las 4 funcionalidades viven dentro del mismo
+  módulo `inventariosHabilitado`/`ventasHabilitado` ya gobernado desde `/control`.
+
+### US-138 — Elegir "no sé cuál es mi giro" sin que se sienta un callejón sin salida *(IMPLEMENTADA — punto 549)*
+Como **visitante contratando Clarvo que no identifica su giro de negocio**, quiero una opción
+explícita de "Punto de venta genérico" en el mismo paso donde elijo mi giro, para no sentir que
+tengo que adivinar o que me quedé sin opción si ninguna tarjeta describe mi negocio.
+
+**Criterios de aceptación:**
+- Tarjeta propia en el paso "¿Cuál es el giro de tu negocio?" del wizard de onboarding, misma
+  familia visual que el resto de giros (variante de borde punteado para diferenciarla como
+  "comodín", sin verse como una opción de segunda).
+- Mapea al giro `producto` (Vista clásica) ya existente — no crea ningún `modo_venta` nuevo.
+- Reemplaza el link de texto sutil "No estoy seguro / decidir después" que existía antes — la
+  opción ahora es tan visible y seleccionable como cualquier giro real.
+- El negocio puede cambiar de giro después desde su panel admin, como cualquier otro (sin
+  tratamiento especial).
+
+**Verificación funcional real** (no solo build): wizard completo de 6 pasos probado en navegador
+real contra el dev server de `clarvo-Site` y el stack Docker de `portalFac`, eligiendo
+"Refaccionaria", confirmando la tarjeta nueva, y llegando limpio hasta Stripe (sin completar el
+cobro real). Regresión completa de ambos repos en verde (backend 78/78 suites·1508 tests, control
+42/42 suites·661 tests) + 28 tests nuevos dedicados + revisión de ciberseguridad de los 6 endpoints
+nuevos/modificados. Detalle completo en `PROJECT_STATE.md` punto 549 y `clarvo-Site/CLAUDE.md`.
+
+## 34. Giro "Venta de materias primas" al 100% de compatibilidad (28-29 dic 2026, trabajo local sin desplegar)
+
+### US-139 — Controlar remesas que caducan en fechas distintas, sin perder de cuál se vende primero *(IMPLEMENTADA — punto 550)*
+Como **proveedor de materias primas** (harinas, aceites, insumos a granel), quiero registrar el
+número de lote y la fecha de caducidad de cada remesa que recibo, y que el sistema consuma primero
+el lote más próximo a vencer al vender, para no perder producto por despachar la remesa equivocada.
+
+**Criterios de aceptación:**
+- "Controla lotes/remesas" es opcional por producto (Sí/No) — un producto sin este flag funciona
+  exactamente igual que siempre, en cualquier giro.
+- Con el flag en Sí, una entrada de compra o inventario inicial EXIGE número de lote (fecha de
+  caducidad y proveedor del lote son opcionales); un ajuste de inventario o una devolución de
+  cliente pueden traer lote si se conoce, pero nunca lo exigen.
+- Cada venta/salida consume automáticamente el lote que caduca antes (FEFO), cruzando a un segundo
+  lote si el primero no alcanza — nunca hace falta elegir el lote a mano al vender.
+- Si el saldo acumulado no tiene lotes reales suficientes detrás (ej. stock de antes de activar el
+  control de lotes), el faltante queda visible como un lote especial "sin lote asignado", nunca se
+  pierde en silencio.
+- Verificado real: entrada de 100 kg con lote → venta de 30 kg → el lote y la existencia bajan a
+  70, siempre sincronizados.
+
+### US-140 — Cotizar varios insumos distintos en una sola cotización *(IMPLEMENTADA — punto 550)*
+Como **vendedor de materias primas**, quiero agregar varias líneas (distintos insumos y cantidades)
+a una misma cotización o pedido, para no tener que crear una cotización separada por cada producto
+cuando un cliente pide varias cosas a la vez.
+
+**Criterios de aceptación:**
+- Cada pedido/cotización conserva su línea principal (concepto, producto y cantidad) exactamente
+  como siempre, para cualquier giro — las líneas extra son un agregado opcional, nunca un
+  reemplazo.
+- Desde el detalle de un pedido abierto (no entregado/cancelado) se pueden agregar y quitar líneas
+  extra libremente, con o sin un producto del catálogo ligado.
+- No afecta el kanban ni el estado del pedido — son solo información adicional de qué incluye esa
+  cotización.
+
+### US-141 — Precio distinto a partir de cierto volumen, y un mínimo de compra por producto *(IMPLEMENTADA — punto 550)*
+Como **vendedor de materias primas**, quiero definir desde qué cantidad baja el precio por unidad
+de un producto, y un mínimo de pedido para los productos que no vendo en cantidades pequeñas, para
+reflejar cómo vendo de verdad al mayoreo.
+
+**Criterios de aceptación:**
+- Un producto puede tener varios escalones de precio por volumen (a partir de cuánta cantidad, qué
+  precio) — es solo catálogo de consulta, el sistema no lo aplica automático todavía al vender.
+- Un producto puede tener una cantidad mínima de pedido; un Pedido que intente registrar menos de
+  esa cantidad para ese producto se rechaza con un mensaje claro.
+- Ninguno de los dos campos es obligatorio ni está gateado por giro — cualquier tenant puede
+  usarlos si le sirve.
+
+**Verificación funcional real** (no solo build/Jest): flujo completo probado en navegador real
+contra el stack Docker de `portalFac` — alta de producto con lotes/precios por volumen/cantidad
+mínima, entrada de compra con lote exigido, lista de lotes activos, venta real con consumo FEFO
+confirmado en MySQL (100→70 kg), y línea extra agregada/borrada en un pedido real. Durante esta
+verificación se encontró y corrigió un bug real de `getAuthHeader()` (ver `CLAUDE.md`) que afectaba
+también 2 funciones del punto 549 (Refaccionaria) nunca antes probadas en navegador. Regresión
+completa en verde (backend 1542/1543 — el único fallo es un flake pre-existente ya documentado,
+control 662/662) + 26 tests nuevos dedicados + 9 tests unitarios de FEFO + revisión de
+ciberseguridad de los 6 endpoints nuevos. Detalle completo en `PROJECT_STATE.md` punto 550.
