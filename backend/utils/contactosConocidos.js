@@ -1,9 +1,11 @@
-// "Contactos conocidos" = union de 2 fuentes de "quién es cliente":
+// "Contactos conocidos" = union de 3 fuentes de "quién es cliente":
 //   1. `usuarios` (perfil='cliente') — tiene cuenta de portal.
 //   2. `ordenes_compra`/`pedidos` capturados solo con `email`/
 //      `nombre_cliente_manual` sueltos, SIN fila en `usuarios` — nunca
 //      entraron al portal, solo los conoce el negocio por haberles
 //      vendido o cotizado algo.
+//   3. `clientes_directorio` (punto en curso, CRM Opción D) — alta
+//      directa desde CRM, sin venta/cotización ni portal todavía.
 // Usado por GET /api/admin/crm/contactos (con métricas de cartera) y
 // GET /api/admin/correos-registrados (identidad simple, para el
 // buscador de "Cliente ya registrado" en Ventas/Pedidos — ese endpoint
@@ -70,6 +72,26 @@ const SQL_IDENTIDAD_CONTACTOS = `
                 WHERE u2.perfil = 'cliente' AND u2.email IS NOT NULL AND LOWER(u2.email) = LOWER(p.email)
              ))
     ) cap
+
+    UNION ALL
+
+    -- clientes_directorio: a diferencia de las 2 fuentes de arriba, SÍ
+    -- tiene un id real propio — cuando trae correo, el contact_key sigue
+    -- siendo LOWER(email) (mismo criterio, para que una venta posterior
+    -- con ese correo se fusione solo en este mismo contacto); sin correo,
+    -- usa 'd:<id>' en vez de la clave aproximada por nombre ('n:...') que
+    -- usan las otras 2 fuentes — más confiable, porque sí hay un id real
+    -- detrás, no una coincidencia de texto.
+    SELECT
+      CASE WHEN d.email IS NOT NULL THEN LOWER(d.email) ELSE CONCAT('d:', d.id) END AS contact_key,
+      NULL AS usuario_id, NULL AS rfc, d.nombre AS nombre, d.email AS email,
+      d.telefono AS celular, d.creado_en AS creado_en, 1 AS activo, 0 AS portal
+    FROM clientes_directorio d
+    WHERE d.eliminado_en IS NULL
+      AND (d.email IS NULL OR NOT EXISTS (
+            SELECT 1 FROM usuarios u2
+             WHERE u2.perfil = 'cliente' AND u2.email IS NOT NULL AND LOWER(u2.email) = LOWER(d.email)
+          ))
   ) base
   GROUP BY contact_key
 `;

@@ -1335,6 +1335,29 @@ async function ensureSchema(db = pool) {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
+  // clientes_directorio (punto en curso, CRM — Opción D): alta DIRECTA de
+  // un cliente desde CRM, sin pasar por una venta/cotización ni por el
+  // portal. Antes de esta tabla, "contacto" en CRM era 100% derivado
+  // (ver contactosConocidos.js) — nunca existía un cliente sin al menos
+  // una fila en ordenes_compra/pedidos o en usuarios. Deliberadamente
+  // mínima (nombre/email/teléfono, los 3 únicos campos que el modal
+  // captura) — nunca se usa como tabla de clientes "real": sigue siendo
+  // solo una 3ra fuente para la misma vista consolidada de
+  // contactosConocidos.js, con el mismo soft-delete (eliminado_en) que
+  // el resto del proyecto, aunque hoy no haya UI de borrado todavía. Sin
+  // CONSTRAINT FOREIGN KEY, mismo criterio que pedido_productos arriba.
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS clientes_directorio (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      nombre VARCHAR(200) NOT NULL,
+      email VARCHAR(200) NULL,
+      telefono VARCHAR(20) NULL,
+      creado_en DATETIME NOT NULL,
+      eliminado_en DATETIME NULL,
+      KEY idx_clientes_directorio_email (email)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
   // notificaciones_cliente (punto en curso, campana del portal de
   // cliente): 3 tipos hoy — 'pago_registrado' (automática, se inserta
   // sola al registrar un cobro en PUT /api/admin/ordenes-compra/:id/cobro,

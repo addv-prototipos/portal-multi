@@ -5713,6 +5713,47 @@
     </div>
   </div>
 
+  <!-- Punto en curso: alta directa de cliente desde CRM (Opción D) — 2
+       pasos: datos básicos, luego (si se guardó bien) el puente opcional
+       a "Registrar venta". Nunca pide RFC — ver nota en server.js. -->
+  <div class="modal-overlay" id="crm-nuevo-cliente-modal-overlay" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="crm-nuevo-cliente-modal-title">
+      <h2 id="crm-nuevo-cliente-modal-title">Nuevo cliente</h2>
+
+      <div class="crm-nuevo-cliente-paso" id="crm-nuevo-cliente-paso-datos">
+        <div class="field">
+          <label for="crm-nuevo-cliente-nombre">Nombre</label>
+          <input type="text" id="crm-nuevo-cliente-nombre" autocomplete="off" />
+          <p class="field-error" id="error-crm-nuevo-cliente-nombre" role="alert"></p>
+        </div>
+        <div class="field">
+          <label for="crm-nuevo-cliente-email">Correo <span class="field-mark optional">(opcional)</span></label>
+          <input type="email" id="crm-nuevo-cliente-email" autocomplete="off" />
+          <p class="field-error" id="error-crm-nuevo-cliente-email" role="alert"></p>
+        </div>
+        <div class="field">
+          <label for="crm-nuevo-cliente-telefono">Celular <span class="field-mark optional">(opcional)</span></label>
+          <input type="text" id="crm-nuevo-cliente-telefono" autocomplete="off" />
+        </div>
+        <p class="field-error" id="crm-nuevo-cliente-error-general" role="alert"></p>
+        <div class="btn-row">
+          <button type="button" class="btn btn-secondary" id="btn-crm-nuevo-cliente-cancelar">Cancelar</button>
+          <button type="button" class="btn btn-primary" id="btn-crm-nuevo-cliente-guardar">
+            <span id="btn-crm-nuevo-cliente-guardar-label">Guardar</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="crm-nuevo-cliente-paso" id="crm-nuevo-cliente-paso-puente" hidden>
+        <p id="crm-nuevo-cliente-puente-texto">Cliente guardado. ¿Ya le vas a vender algo?</p>
+        <div class="crm-nuevo-cliente-puente-btns">
+          <button type="button" class="btn btn-primary" id="btn-crm-nuevo-cliente-ir-a-venta">Continuar a Registrar venta</button>
+          <button type="button" class="btn btn-secondary" id="btn-crm-nuevo-cliente-solo-guardar">Solo guardar el contacto</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Propuesta B8 (elegida, generaliza B5): catálogo con 2 pestañas de
        upscale comprable (disco/usuarios, cobro recurrente real vía
        Subscription Item de Stripe, ver tenantUpscaleCompra.js) + D1

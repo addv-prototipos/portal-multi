@@ -12688,6 +12688,12 @@ tr.unm-row-proy { background: var(--color-warn-soft); }
 .crm-stat .l { font-size: 11px; color: var(--color-ink-soft); }
 .crm-detalle-nota { margin: 18px 0 0; font-size: 12.5px; color: var(--color-ink-soft); }
 
+/* Punto en curso: paso 2 ("puente") del modal "Nuevo cliente" — 2
+   acciones apiladas, nunca lado a lado (la primaria es la más común:
+   el cliente nuevo casi siempre va a comprar algo de inmediato). */
+.crm-nuevo-cliente-puente-btns { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+.crm-nuevo-cliente-puente-btns .btn { width: 100%; }
+
 .crm-badge { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
 .crm-seg-activo { background: rgba(31, 174, 107, .12); color: #1FAE6B; }
 .crm-seg-recurrente { background: rgba(46, 111, 224, .12); color: #2E6FE0; }

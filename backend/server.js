@@ -10899,11 +10899,11 @@ function filaCrmContactoPublica(row) {
   };
 }
 
-// Lista de contactos de CRM — solo lectura en esta primera versión (alta/
-// edición de un cliente sigue siendo "Usuarios"/el flujo normal de Ventas;
-// este módulo es la vista consolidada, no un CRUD nuevo). Sin paginación
-// real todavía, mismo criterio de tope de seguridad que GET
-// /api/admin/pedidos (LIMIT, nunca el dataset completo sin límite).
+// Lista de contactos de CRM — sin paginación real todavía, mismo criterio
+// de tope de seguridad que GET /api/admin/pedidos (LIMIT, nunca el
+// dataset completo sin límite). Alta directa (POST, abajo) agregada en el
+// punto en curso — edición sigue siendo "Usuarios"/el flujo normal de
+// Ventas, este módulo no tiene UPDATE/DELETE propio todavía.
 app.get(
   '/api/admin/crm/contactos',
   adminApiLimiter,
@@ -10913,6 +10913,124 @@ app.get(
   asyncHandler(async (req, res) => {
     const [filas] = await pool.query(sqlContactosConMetricas());
     res.json({ contactos: filas.map(filaCrmContactoPublica) });
+  })
+);
+
+// Alta directa de un cliente desde CRM (punto en curso, Opción D) — sin
+// venta/cotización ni portal. Nunca pide RFC: ese campo solo aplica
+// cuando el cliente YA tiene (o pide) una cuenta de portal con
+// Facturación activa, dos pasos completamente aparte de este alta
+// (ver "RFC solo si Facturación está activa", CLAUDE.md). Idempotente
+// por correo: si el correo ya es un cliente con portal o ya existe en
+// clientes_directorio, regresa ESE contacto en vez de duplicar.
+app.post(
+  '/api/admin/crm/contactos',
+  adminApiLimiter,
+  requiereFeature('crmHabilitado'),
+  requireAdminAuth,
+  requireAdminArea('administrador', 'ventas'),
+  asyncHandler(async (req, res) => {
+    const body = req.body || {};
+    const nombre = sanitizeText(body.nombre, 200);
+    if (!nombre) {
+      res.status(400).json({ error: 'El nombre es obligatorio.' });
+      return;
+    }
+    const emailCrudo = sanitizeText(body.email, 200);
+    const email = emailCrudo || null;
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: 'El correo no tiene un formato válido.' });
+      return;
+    }
+    const telefono = sanitizeText(body.telefono, 20) || null;
+
+    if (email) {
+      const [[usuarioExistente]] = await pool.query(
+        `SELECT id, nombre, email, telefono FROM usuarios WHERE perfil = 'cliente' AND email IS NOT NULL AND LOWER(email) = LOWER(?) LIMIT 1`,
+        [email]
+      );
+      if (usuarioExistente) {
+        res.status(200).json({
+          contacto: filaCrmContactoPublica({
+            // Mismo contact_key que ya usa sqlContactosConMetricas() para
+            // un usuario de portal con correo: LOWER(email), nunca 'u:<id>'
+            // (eso solo aplica a un usuario SIN correo, caso que aquí no
+            // puede darse porque ya se buscó por email).
+            id: usuarioExistente.email.toLowerCase(),
+            rfc: null,
+            nombre: usuarioExistente.nombre,
+            email: usuarioExistente.email,
+            telefono: usuarioExistente.telefono,
+            creado_en: new Date(),
+            activo: 1,
+            portal: 1,
+            total_pedidos: 0,
+            total_ventas: 0,
+            valor_total: 0,
+            ultima_actividad_pedido: null,
+            ultima_venta: null,
+          }),
+          yaExistia: true,
+          mensaje: 'Ese correo ya es un cliente con cuenta de portal — se seleccionó el contacto existente.',
+        });
+        return;
+      }
+      const [[directorioExistente]] = await pool.query(
+        `SELECT id, nombre, email, telefono, creado_en FROM clientes_directorio WHERE eliminado_en IS NULL AND email IS NOT NULL AND LOWER(email) = LOWER(?) LIMIT 1`,
+        [email]
+      );
+      if (directorioExistente) {
+        res.status(200).json({
+          contacto: filaCrmContactoPublica({
+            // Mismo criterio de contact_key que el 3er branch del UNION:
+            // con correo, siempre LOWER(email) — nunca 'd:<id>'.
+            id: directorioExistente.email.toLowerCase(),
+            rfc: null,
+            nombre: directorioExistente.nombre,
+            email: directorioExistente.email,
+            telefono: directorioExistente.telefono,
+            creado_en: directorioExistente.creado_en,
+            activo: 1,
+            portal: 0,
+            total_pedidos: 0,
+            total_ventas: 0,
+            valor_total: 0,
+            ultima_actividad_pedido: null,
+            ultima_venta: null,
+          }),
+          yaExistia: true,
+          mensaje: 'Ese correo ya estaba guardado en Clientes (CRM) — se seleccionó el contacto existente.',
+        });
+        return;
+      }
+    }
+
+    const ahora = new Date();
+    const [resultado] = await pool.query(
+      `INSERT INTO clientes_directorio (nombre, email, telefono, creado_en) VALUES (?, ?, ?, ?)`,
+      [nombre, email, telefono, ahora]
+    );
+    res.status(201).json({
+      contacto: filaCrmContactoPublica({
+        // Mismo contact_key que el 3er branch del UNION: LOWER(email) si
+        // hay correo, 'd:<id>' real solo cuando no lo hay.
+        id: email ? email.toLowerCase() : `d:${resultado.insertId}`,
+        rfc: null,
+        nombre,
+        email,
+        telefono,
+        creado_en: ahora,
+        activo: 1,
+        portal: 0,
+        total_pedidos: 0,
+        total_ventas: 0,
+        valor_total: 0,
+        ultima_actividad_pedido: null,
+        ultima_venta: null,
+      }),
+      yaExistia: false,
+      mensaje: 'Cliente guardado.',
+    });
   })
 );
 

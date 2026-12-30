@@ -35374,3 +35374,78 @@ del smoke-test). `VULTR/prodDoc.html` actualizado. Gotcha repetido de
 siempre: `//opt/clarvo/scripts/limpieza-docker.sh` necesita la barra
 doblada al inicio desde Git Bash contra `ssh.exe` nativo, o MSYS la
 traduce a una ruta de Windows y revienta ("No such file or directory").
+
+## Punto 557 (29-30 dic 2026, CERRADO) — Alta directa de cliente en CRM, sin portal y sin pasar por "Registrar venta" (Opción D)
+
+Usuario notó que CRM no tenía ninguna vía para dar de alta un cliente que
+todavía no compró/cotizó nada — el único botón de alta era "Invitar"
+sobre un contacto que YA existía (derivado de una venta/pedido o de una
+cuenta de portal). Propuesta visual con 4 opciones (Artifact); usuario
+eligió **Opción D**: modal de 2 pasos (datos básicos → puente opcional a
+"Registrar venta"), con el requisito explícito de nunca pedir RFC (ese
+dato sigue 100% aparte, gatillado solo por Facturación activa cuando el
+cliente de verdad pide una cuenta de portal).
+
+**El hallazgo real del análisis**: un "contacto" de CRM nunca fue una
+fila — `contactosConocidos.js` lo arma al vuelo uniendo `usuarios` +
+nombres capturados en `ordenes_compra`/`pedidos`. Un cliente sin ninguna
+operación no existía en ningún lado. Se resolvió con una tabla nueva,
+pequeña y aditiva — nunca tocando las 2 fuentes existentes.
+
+- **Backend — tabla nueva `clientes_directorio`** (`backend/db.js`):
+  `id, nombre, email, telefono, creado_en, eliminado_en` — mínima a
+  propósito (los 3 únicos campos que el modal captura), con el mismo
+  soft-delete que el resto del proyecto aunque hoy no haya UI de borrado.
+- **Backend — 3ra rama UNION** en `SQL_IDENTIDAD_CONTACTOS`
+  (`backend/utils/contactosConocidos.js`): `contact_key = LOWER(email)`
+  cuando hay correo (mismo criterio que las otras 2 fuentes — así una
+  venta posterior con ese correo se fusiona solo con este contacto, nunca
+  duplica), o `d:<id>` (id real, nunca una clave aproximada por nombre)
+  cuando no hay correo. Mismo `NOT EXISTS` contra `usuarios` que ya usan
+  las otras 2 fuentes, para nunca duplicar un cliente de portal.
+- **Backend — `POST /api/admin/crm/contactos`** (nuevo, mismo gate que el
+  `GET` ya existente: `crmHabilitado` + `administrador`/`ventas`):
+  idempotente por correo — si el correo YA es un cliente con portal, o ya
+  existe en `clientes_directorio`, regresa ESE contacto (200,
+  `yaExistia:true`) en vez de duplicar; si no, inserta (201). Nunca pide
+  ni expone RFC.
+- **Frontend — botón "+ Nuevo cliente"** junto a "Contactos/Métricas" en
+  el toolbar de CRM. Modal de 2 pasos
+  (`#crm-nuevo-cliente-modal-overlay`, mismo patrón `.modal`/`.{prefijo}-paso`
+  ya usado en Cancelación/Cambio de giro): paso 1 nombre (obligatorio) +
+  correo/celular (opcionales, igual de flexible que "Cliente nuevo" en
+  Ventas); paso 2 "¿Ya le vas a vender algo?" con 2 botones — "Continuar
+  a Registrar venta" (cierra este modal, abre
+  `abrirOrdenRegistrarModal(true)` y llama `seleccionarClienteOrden()`
+  con el contacto recién creado, reutilizando 100% el buscador de
+  clientes de Ventas ya existente) o "Solo guardar el contacto" (cierra y
+  refresca la lista de CRM con ese contacto seleccionado).
+- **Gobernanza**: no necesita flag nuevo en `/control` — hereda
+  `crmHabilitado`, es una capacidad DENTRO de un módulo ya gobernado, no
+  un módulo nuevo.
+
+**Pruebas**: 10 tests nuevos en `backend/test/integration/crm.test.js`
+(401/403/404 del mismo gate que el GET, 400 sin nombre, 400 correo con
+formato inválido, alta nueva sin correo con `id` sintético `d:<id>`,
+alta nueva con correo normalizado a minúsculas, correo ya es cliente con
+portal → 200 sin INSERT, correo ya en `clientes_directorio` → 200 sin
+duplicar, respuesta nunca expone RFC) — 16/16 en el archivo completo,
+suite del backend 1560/1560 sin regresiones. Funcional real contra
+Docker+MySQL (tenant de prueba `test-sa-de-cv`, admin temporal creado y
+borrado al cerrar): alta sin correo, alta con correo + puente real a
+"Registrar venta" (contacto pre-seleccionado con nombre/correo/teléfono/
+badge "Sin portal" correctos), idempotencia confirmada (mismo correo en
+mayúsculas no duplicó fila, verificado por SQL directo), validación de
+nombre vacío y correo mal formado con foco correcto. Mismo gotcha de
+siempre encontrado y corregido: el tenant de prueba tenía el esquema
+desincronizado (le faltaba `clientes_directorio`) hasta reinvocar
+`/internal/activar-tenant/test-sa-de-cv`.
+
+**Desplegado a producción (clarvo.mx)**, con permiso explícito del
+usuario, mismo runbook que el punto 552 (backup real de `mysql-primary`,
+`git archive HEAD` solo de lo commiteado, modo mantenimiento durante el
+corte, `md5sum` verificado, rebuild + `service update --force` de
+`backend`/`frontend`, **además del paso obligatorio de resincronizar
+esquema de tenants activos** por tocar `ensureSchema()`/`db.js`
+— `VULTR/sincronizar-esquema-tenants.sh` —, confirmado en vivo que el
+código quedó servido).

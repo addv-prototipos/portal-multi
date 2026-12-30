@@ -1249,6 +1249,19 @@
     borradorProductoModalMensaje: document.getElementById('borrador-producto-modal-mensaje'),
     btnBorradorProductoDescartar: document.getElementById('btn-borrador-producto-descartar'),
     btnBorradorProductoContinuar: document.getElementById('btn-borrador-producto-continuar'),
+    crmNuevoClienteModalOverlay: document.getElementById('crm-nuevo-cliente-modal-overlay'),
+    crmNuevoClientePasoDatos: document.getElementById('crm-nuevo-cliente-paso-datos'),
+    crmNuevoClientePasoPuente: document.getElementById('crm-nuevo-cliente-paso-puente'),
+    crmNuevoClienteNombre: document.getElementById('crm-nuevo-cliente-nombre'),
+    crmNuevoClienteEmail: document.getElementById('crm-nuevo-cliente-email'),
+    crmNuevoClienteTelefono: document.getElementById('crm-nuevo-cliente-telefono'),
+    crmNuevoClienteErrorGeneral: document.getElementById('crm-nuevo-cliente-error-general'),
+    btnCrmNuevoClienteCancelar: document.getElementById('btn-crm-nuevo-cliente-cancelar'),
+    btnCrmNuevoClienteGuardar: document.getElementById('btn-crm-nuevo-cliente-guardar'),
+    btnCrmNuevoClienteGuardarLabel: document.getElementById('btn-crm-nuevo-cliente-guardar-label'),
+    crmNuevoClientePuenteTexto: document.getElementById('crm-nuevo-cliente-puente-texto'),
+    btnCrmNuevoClienteIrAVenta: document.getElementById('btn-crm-nuevo-cliente-ir-a-venta'),
+    btnCrmNuevoClienteSoloGuardar: document.getElementById('btn-crm-nuevo-cliente-solo-guardar'),
     invModalCategoria: document.getElementById('inv-modal-categoria'),
     btnInvCategoriasToggle: document.getElementById('btn-inv-categorias-toggle'),
     invCategoriasPanel: document.getElementById('inv-categorias-panel'),
@@ -22540,11 +22553,14 @@
             <button type="button" class="crm-view-btn" id="crm-btn-contactos" aria-pressed="true">Contactos</button>
             <button type="button" class="crm-view-btn" id="crm-btn-metricas" aria-pressed="false">Métricas</button>
           </div>
+          <button type="button" class="btn btn-primary" id="btn-crm-nuevo-cliente">+ Nuevo cliente</button>
         </div>
       </div>
       <div class="field-error" id="crm-error" role="alert"></div>
       <div id="crm-body"></div>
     `;
+    const btnCrmNuevoCliente = document.getElementById('btn-crm-nuevo-cliente');
+    if (btnCrmNuevoCliente) btnCrmNuevoCliente.addEventListener('click', abrirCrmNuevoClienteModal);
     document.getElementById('crm-btn-contactos').addEventListener('click', () => {
       crmVistaActual = 'contactos';
       renderCrmVistaActual();
@@ -22563,6 +22579,98 @@
       if (!btn) return;
       const contacto = crmContactosCache.find((c) => c.id === crmContactoSeleccionadoId);
       if (contacto) abrirCrearUsuarioModal({ perfil: 'cliente', email: contacto.email, telefono: contacto.telefono });
+    });
+  }
+
+  // ---------- Punto en curso: "Nuevo cliente" en CRM (Opción D) ----------
+  // Nunca pide RFC — ese dato solo aplica cuando el cliente ya tiene (o
+  // pide) cuenta de portal con Facturación activa, un flujo completamente
+  // aparte de este alta (ver backend/server.js, mismo criterio ya
+  // documentado en CLAUDE.md "RFC solo si Facturación está activa").
+  let crmNuevoClienteContactoGuardado = null;
+
+  function abrirCrmNuevoClienteModal() {
+    crmNuevoClienteContactoGuardado = null;
+    els.crmNuevoClienteNombre.value = '';
+    els.crmNuevoClienteEmail.value = '';
+    els.crmNuevoClienteTelefono.value = '';
+    setFieldError('crm-nuevo-cliente-nombre', '');
+    setFieldError('crm-nuevo-cliente-email', '');
+    els.crmNuevoClienteErrorGeneral.textContent = '';
+    els.crmNuevoClientePasoDatos.hidden = false;
+    els.crmNuevoClientePasoPuente.hidden = true;
+    els.crmNuevoClienteModalOverlay.hidden = false;
+    els.crmNuevoClienteNombre.focus();
+  }
+  function cerrarCrmNuevoClienteModal() {
+    els.crmNuevoClienteModalOverlay.hidden = true;
+  }
+  if (els.btnCrmNuevoClienteCancelar) els.btnCrmNuevoClienteCancelar.addEventListener('click', cerrarCrmNuevoClienteModal);
+  els.crmNuevoClienteModalOverlay.addEventListener('click', (e) => {
+    if (e.target === els.crmNuevoClienteModalOverlay) cerrarCrmNuevoClienteModal();
+  });
+
+  async function guardarCrmNuevoCliente() {
+    const authHeader = getAuthHeader();
+    if (!authHeader) { showLogin(); return; }
+
+    setFieldError('crm-nuevo-cliente-nombre', '');
+    setFieldError('crm-nuevo-cliente-email', '');
+    els.crmNuevoClienteErrorGeneral.textContent = '';
+
+    const nombre = els.crmNuevoClienteNombre.value.trim();
+    if (!nombre) {
+      setFieldError('crm-nuevo-cliente-nombre', 'El nombre es obligatorio.');
+      return;
+    }
+    const email = els.crmNuevoClienteEmail.value.trim();
+    const telefono = els.crmNuevoClienteTelefono.value.trim();
+
+    els.btnCrmNuevoClienteGuardar.disabled = true;
+    els.btnCrmNuevoClienteGuardarLabel.textContent = 'Guardando…';
+    try {
+      const res = await fetch(`${API_BASE}/admin/crm/contactos`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: authHeader },
+        body: JSON.stringify({ nombre, email: email || null, telefono: telefono || null }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) { clearSession(); showLogin(); return; }
+      if (!res.ok) {
+        if (res.status === 400 && /correo/i.test(data.error || '')) setFieldError('crm-nuevo-cliente-email', data.error);
+        else els.crmNuevoClienteErrorGeneral.textContent = data.error || 'No se pudo guardar el cliente.';
+        return;
+      }
+      crmNuevoClienteContactoGuardado = data.contacto;
+      els.crmNuevoClientePuenteTexto.textContent = data.yaExistia
+        ? data.mensaje
+        : `${data.contacto.nombre} se guardó. ¿Ya le vas a vender algo?`;
+      els.crmNuevoClientePasoDatos.hidden = true;
+      els.crmNuevoClientePasoPuente.hidden = false;
+    } catch (err) {
+      els.crmNuevoClienteErrorGeneral.textContent = 'No se pudo conectar con el servidor.';
+    } finally {
+      els.btnCrmNuevoClienteGuardar.disabled = false;
+      els.btnCrmNuevoClienteGuardarLabel.textContent = 'Guardar';
+    }
+  }
+  if (els.btnCrmNuevoClienteGuardar) els.btnCrmNuevoClienteGuardar.addEventListener('click', guardarCrmNuevoCliente);
+
+  if (els.btnCrmNuevoClienteSoloGuardar) {
+    els.btnCrmNuevoClienteSoloGuardar.addEventListener('click', () => {
+      cerrarCrmNuevoClienteModal();
+      if (crmNuevoClienteContactoGuardado) crmContactoSeleccionadoId = crmNuevoClienteContactoGuardado.id;
+      cargarCrm();
+    });
+  }
+  if (els.btnCrmNuevoClienteIrAVenta) {
+    els.btnCrmNuevoClienteIrAVenta.addEventListener('click', () => {
+      const contacto = crmNuevoClienteContactoGuardado;
+      cerrarCrmNuevoClienteModal();
+      if (!contacto) return;
+      cargarCorreosRegistrados();
+      abrirOrdenRegistrarModal(true);
+      seleccionarClienteOrden(contacto);
     });
   }
 

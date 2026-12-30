@@ -193,3 +193,149 @@ describe('CRM: GET /api/admin/crm/contactos', () => {
     });
   });
 });
+
+// Punto en curso (Opción D): alta directa de cliente desde CRM, sin
+// venta/cotización ni portal. Nunca pide RFC — por eso ningún caso de
+// abajo lo manda ni lo espera en la respuesta. Idempotente por correo:
+// si ya es un cliente con portal, o ya está en clientes_directorio,
+// regresa ESE contacto en vez de duplicar (los 2 casos de "ya existía"
+// de abajo prueban justo eso).
+describe('CRM: POST /api/admin/crm/contactos (alta directa, Opción D)', () => {
+  let poolControl;
+
+  beforeEach(() => {
+    poolControl = { query: jest.fn() };
+    obtenerPoolControl.mockReturnValue(poolControl);
+  });
+
+  afterEach(() => {
+    jest.clearAllMocks();
+    pool.query.mockReset();
+    invalidarCacheTenant();
+  });
+
+  test('sin credenciales responde 401', async () => {
+    const res = await request(app).post('/api/admin/crm/contactos').send({ nombre: 'X' });
+    expect(res.status).toBe(401);
+  });
+
+  test('perfil "fiscal" no tiene acceso (403)', async () => {
+    const { usuario, password } = mockUsuarioAdministrativo('fiscal');
+    const res = await request(app).post('/api/admin/crm/contactos').auth(usuario, password).send({ nombre: 'X' });
+    expect(res.status).toBe(403);
+  });
+
+  test('tenant con crm_habilitado=0: responde 404 (nunca 403)', async () => {
+    poolControl.query.mockResolvedValueOnce([[tenantFila({ crm_habilitado: 0 })]]);
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    const res = await request(app)
+      .post('/api/admin/crm/contactos')
+      .set('X-Tenant-Slug', 'norte')
+      .auth(usuario, password)
+      .send({ nombre: 'X' });
+    expect(res.status).toBe(404);
+  });
+
+  test('sin nombre: 400, campo específico', async () => {
+    poolControl.query.mockResolvedValueOnce([[tenantFila()]]);
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    const res = await request(app)
+      .post('/api/admin/crm/contactos')
+      .set('X-Tenant-Slug', 'norte')
+      .auth(usuario, password)
+      .send({ nombre: '   ' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/nombre/i);
+  });
+
+  test('correo con formato inválido: 400', async () => {
+    poolControl.query.mockResolvedValueOnce([[tenantFila()]]);
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    const res = await request(app)
+      .post('/api/admin/crm/contactos')
+      .set('X-Tenant-Slug', 'norte')
+      .auth(usuario, password)
+      .send({ nombre: 'Laura Jiménez', email: 'no-es-correo' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/correo/i);
+  });
+
+  test('alta nueva sin correo (solo nombre): 201, id sintético d:<id>, portal=false', async () => {
+    poolControl.query.mockResolvedValueOnce([[tenantFila()]]);
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    pool.query.mockResolvedValueOnce([{ insertId: 42 }]); // INSERT clientes_directorio
+    const res = await request(app)
+      .post('/api/admin/crm/contactos')
+      .set('X-Tenant-Slug', 'norte')
+      .auth(usuario, password)
+      .send({ nombre: 'Laura Jiménez' });
+    expect(res.status).toBe(201);
+    expect(res.body.yaExistia).toBe(false);
+    expect(res.body.contacto).toMatchObject({
+      id: 'd:42', nombre: 'Laura Jiménez', email: null, portal: false, identificador: null, segmento: 'nuevo',
+    });
+  });
+
+  test('alta nueva con correo nunca antes visto: 201, id = correo en minúsculas', async () => {
+    poolControl.query.mockResolvedValueOnce([[tenantFila()]]);
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    pool.query.mockResolvedValueOnce([[]]); // SELECT usuarios — nadie
+    pool.query.mockResolvedValueOnce([[]]); // SELECT clientes_directorio — nadie
+    pool.query.mockResolvedValueOnce([{ insertId: 7 }]); // INSERT
+    const res = await request(app)
+      .post('/api/admin/crm/contactos')
+      .set('X-Tenant-Slug', 'norte')
+      .auth(usuario, password)
+      .send({ nombre: 'Mario Ruiz', email: 'Mario@Ejemplo.com', telefono: '3312345678' });
+    expect(res.status).toBe(201);
+    expect(res.body.contacto).toMatchObject({ id: 'mario@ejemplo.com', nombre: 'Mario Ruiz', portal: false });
+  });
+
+  test('correo ya es un cliente con portal: 200, regresa el existente, sin INSERT', async () => {
+    poolControl.query.mockResolvedValueOnce([[tenantFila()]]);
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    pool.query.mockResolvedValueOnce([
+      [{ id: 9, nombre: 'Ya Registrado', email: 'ya@ejemplo.com', telefono: '3300000000' }],
+    ]); // SELECT usuarios — sí existe
+    const res = await request(app)
+      .post('/api/admin/crm/contactos')
+      .set('X-Tenant-Slug', 'norte')
+      .auth(usuario, password)
+      .send({ nombre: 'Lo que sea', email: 'ya@ejemplo.com' });
+    expect(res.status).toBe(200);
+    expect(res.body.yaExistia).toBe(true);
+    expect(res.body.contacto).toMatchObject({ id: 'ya@ejemplo.com', nombre: 'Ya Registrado', portal: true });
+    expect(pool.query).toHaveBeenCalledTimes(2); // auth + SELECT usuarios, nunca llega al INSERT
+  });
+
+  test('correo ya existe en clientes_directorio: 200, regresa el existente, sin duplicar', async () => {
+    poolControl.query.mockResolvedValueOnce([[tenantFila()]]);
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    pool.query.mockResolvedValueOnce([[]]); // SELECT usuarios — nadie
+    pool.query.mockResolvedValueOnce([
+      [{ id: 3, nombre: 'Ya en directorio', email: 'yaenel@ejemplo.com', telefono: null, creado_en: '2026-12-01 10:00:00' }],
+    ]); // SELECT clientes_directorio — sí existe
+    const res = await request(app)
+      .post('/api/admin/crm/contactos')
+      .set('X-Tenant-Slug', 'norte')
+      .auth(usuario, password)
+      .send({ nombre: 'Lo que sea', email: 'yaenel@ejemplo.com' });
+    expect(res.status).toBe(200);
+    expect(res.body.yaExistia).toBe(true);
+    expect(res.body.contacto).toMatchObject({ id: 'yaenel@ejemplo.com', nombre: 'Ya en directorio', portal: false });
+    expect(pool.query).toHaveBeenCalledTimes(3); // auth + SELECT usuarios + SELECT directorio, nunca llega al INSERT
+  });
+
+  test('la respuesta nunca incluye un campo RFC pedido ni expuesto', async () => {
+    poolControl.query.mockResolvedValueOnce([[tenantFila()]]);
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    pool.query.mockResolvedValueOnce([{ insertId: 1 }]);
+    const res = await request(app)
+      .post('/api/admin/crm/contactos')
+      .set('X-Tenant-Slug', 'norte')
+      .auth(usuario, password)
+      .send({ nombre: 'Sin Rfc' });
+    expect(res.status).toBe(201);
+    expect(res.body.contacto.identificador).toBeNull();
+  });
+});
