@@ -432,6 +432,105 @@ table.ctr-table td.ctr-cambio {
   padding: 14px 20px 18px;
   background: var(--surface-2);
 }
+
+/* ---------- Modo mantenimiento manual (punto en curso) ---------- */
+.mant-control {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.mant-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.mant-label svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.mant-switch {
+  position: relative;
+  width: 42px;
+  height: 23px;
+  border-radius: 999px;
+  background: var(--border);
+  border: none;
+  cursor: pointer;
+  flex: none;
+  padding: 0;
+  transition: background 180ms ease;
+}
+.mant-switch:hover { background: color-mix(in srgb, var(--border) 70%, var(--muted)); }
+.mant-switch[aria-checked="true"] { background: var(--crit); }
+.mant-switch[aria-checked="true"]:hover { background: color-mix(in srgb, var(--crit) 85%, #fff); }
+.mant-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 180ms ease;
+}
+.mant-switch[aria-checked="true"] .mant-switch-knob { transform: translateX(19px); }
+.mant-switch:disabled { opacity: 0.5; cursor: wait; }
+@media (prefers-reduced-motion: reduce) {
+  .mant-switch, .mant-switch-knob { transition: none; }
+}
+.mant-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--crit-soft);
+  border: 1px solid var(--crit);
+  color: #ffd4cd;
+  font-size: 12.5px;
+}
+.mant-banner svg { width: 15px; height: 15px; flex: none; margin-top: 1px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+.modal-confirm {
+  width: 100%;
+  max-width: 420px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  padding: 20px 22px;
+}
+.modal-confirm h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 15px;
+  font-weight: 700;
+  margin: 0 0 10px;
+  color: var(--warn);
+}
+.modal-confirm h3 svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.modal-confirm p { font-size: 13px; color: var(--muted); margin: 0 0 18px; line-height: 1.5; }
+.modal-confirm p code { font-family: var(--mono); color: var(--ink); background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+.mant-confirm-botones { display: flex; justify-content: flex-end; gap: 8px; }
+.mant-confirm-botones button {
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 9px 16px;
+  border-radius: 8px;
+  cursor: pointer;
+  border: 1px solid var(--border);
+}
+.btn-cancelar { background: var(--surface-2); color: var(--ink); }
+.btn-cancelar:hover { border-color: var(--accent); }
+.btn-activar { background: var(--crit-soft); border-color: var(--crit); color: #ffd4cd; }
+.btn-activar:hover { background: var(--crit); color: #fff; }
 .log-linea {
   display: grid;
   grid-template-columns: minmax(0, 150px) minmax(0, 1fr);

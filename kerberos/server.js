@@ -99,6 +99,10 @@ app.get('/kerberos/api/me', loginLimiter, requireKerberosAuth, (req, res) => {
 // detrás de requireKerberosAuth. Se montan aquí para que server.js sea
 // el único lugar que conoce el orden auth -> rutas.
 app.use('/kerberos/api', apiLimiter, requireKerberosAuth, require('./routes/metrics')());
+// Única ruta de escritura de todo Kerberos (ver routes/mantenimiento.js
+// para el porqué y las garantías que se mantienen intactas) — mismo
+// limiter/auth que el resto, nada especial que requiera otro montaje.
+app.use('/kerberos/api', apiLimiter, requireKerberosAuth, require('./routes/mantenimiento')());
 
 // ---------- Estáticos (login + dashboard) ----------
 // Montado bajo /kerberos (nunca en la raíz): nginx reenvía la URL

@@ -2261,3 +2261,53 @@ que escribía los puntos 560-562 ya terminó y desplegó) — commit
 ancestro de `5fa0e2e` al momento del `git archive HEAD`). Confirmado
 post-hoc con `md5sum` real contra el servidor: `admin.js`/`admin.html`/
 `admin.css`/`style.css` coinciden exacto con producción.
+
+## 2026-12-30 — Kerberos: modo mantenimiento manual (switch + confirmación), pendiente de numerar
+
+Pedido del usuario: agregar a Kerberos un toggle manual de modo
+mantenimiento de Clarvo (por si un despliegue no queda bien), con
+medida para evitar activarlo por error. Tensión real detectada antes de
+implementar: Kerberos es 100% solo lectura por decisión explícita
+anterior del usuario (dockerClient.js bloquea todo método que no sea
+GET, socket de Docker montado :ro) — 3 propuestas de arquitectura en
+Artifact (A: volumen compartido sin tocar el socket; B: proxy vía
+control/; C: socket :rw con una sola función hardcodeada) + 3 propuestas
+visuales. Usuario eligió **1 (switch en "Estado general de Clarvo") +
+A (volumen compartido)**, agregando confirmación antes de activar.
+
+**Implementado**:
+- `docker-compose.yml`: volumen nuevo `mantenimiento_gate` compartido
+  entre `frontend` (`/usr/share/nginx/html/_mantenimiento-gate`) y
+  `kerberos` (`/mantenimiento-gate`, el ÚNICO directorio de escritura
+  real en todo el contenedor — el socket de Docker sigue :ro, sin
+  cambios). `depends_on: kerberos: service_started` en `frontend` —
+  necesario para que Kerberos gane SIEMPRE la carrera de "quién puebla
+  el volumen vacío primero" (si frontend ganara, el directorio quedaría
+  root:root y Kerberos no podría escribir — confirmado real, bug
+  encontrado y corregido en esta misma sesión).
+- `kerberos/Dockerfile`: `mkdir + chown appuser:appgroup
+  /mantenimiento-gate` antes de `USER appuser` (mismo bug-shape ya
+  documentado para `backend/Dockerfile`/uploads).
+- `frontend/mantenimiento-gate.conf`: segundo `if (-f ...)` ADITIVO —
+  el mecanismo manual de siempre (SSH + `docker exec touch/rm`) sigue
+  intacto, nunca se reemplazó.
+- `kerberos/routes/mantenimiento.js` (nuevo): GET/POST, `fs.writeFileSync`/
+  `unlinkSync` directo sobre el archivo bandera — nunca Docker API,
+  nunca exec sobre otro contenedor.
+- `kerberos/public/`: switch + banner + modal de confirmación (solo al
+  ACTIVAR, desactivar es inmediato a propósito — es la vía de
+  recuperación rápida real). `sesion.js` ganó `enviar()` (POST
+  autenticado, antes solo existía `pedir()` GET-only).
+
+**Verificado real end-to-end en Docker local**: activar vía switch →
+confirmación → clarvo.mx local (puerto 8088) responde 503 real
+(confirmado con curl Y reflejado solo en el propio tablero de Kerberos,
+que detectó la degradación en su siguiente poll) → desactivar sin
+confirmación → 200 real de vuelta. Mecanismo manual viejo probado aparte,
+sigue funcionando independiente (ambas vías conviven).
+
+**Pendiente**: numerar en PROJECT_STATE.md — otra sesión concurrente
+está escribiendo ahí mismo ahora (backend/server.js, db.js, admin.html,
+CLAUDE.md/AGENTS.md, cambios grandes). Commiteados solo los archivos
+propios de este feature. No desplegado a producción (ni VULTR/docker-stack.yml
+tocado) — solo local, como se pidió explícitamente.

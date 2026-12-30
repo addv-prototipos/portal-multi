@@ -578,6 +578,11 @@ services:
   # listar/leer vía el socket de Docker montado read-only. Ya desplegado
   # en producción (/kerberos, punto 473) — localmente el puerto sigue
   # publicado solo a 127.0.0.1, nunca a la red completa.
+  # Única excepción (punto en curso): modo mantenimiento manual — un
+  # volumen aparte (`mantenimiento_gate`, ver abajo) donde Kerberos SÍ
+  # escribe/borra un archivo bandera. El socket de Docker sigue :ro,
+  # Kerberos sigue sin poder apagar/reiniciar ningún contenedor — ver
+  # kerberos/routes/mantenimiento.js.
   kerberos:
     build:
       context: ./kerberos
@@ -611,6 +616,13 @@ services:
       # CONTROL_HEALTH_URL, apuntando a la ruta real del webhook en vez
       # del healthcheck genérico.
       CONTROL_STRIPE_WEBHOOK_URL: http://control:4001/api/control/webhooks/stripe
+      # Modo mantenimiento manual (punto en curso): único directorio con
+      # permiso de ESCRITURA real en todo Kerberos — ver
+      # routes/mantenimiento.js. Nunca el socket de Docker, nunca el
+      # ciclo de vida de un contenedor: solo un archivo bandera dentro
+      # de este volumen, compartido con `frontend` (ver su propio
+      # bloque de volumes abajo).
+      MANTENIMIENTO_GATE_DIR: /mantenimiento-gate
     volumes:
       # Socket de Docker montado READ-ONLY — ver utils/dockerClient.js,
       # que solo permite GET (nunca start/stop/restart/exec). Esta es la
@@ -622,6 +634,11 @@ services:
       # local no hay timer real corriendo — directorio vacío por default,
       # el endpoint regresa lista vacía sin error (ver utils/limpiezaLog.js).
       - ./kerberos-logs:/var/log/clarvo-limpieza:ro
+      # Modo mantenimiento manual: ESTE sí es de escritura (sin `:ro`) —
+      # la única excepción del contenedor completo, acotada a un
+      # directorio propio que nunca toca Docker ni ningún otro
+      # contenedor directamente (ver routes/mantenimiento.js).
+      - mantenimiento_gate:/mantenimiento-gate
     ports:
       - "127.0.0.1:${KERBEROS_PORT:-4100}:4100"
     networks:
@@ -649,6 +666,19 @@ services:
         condition: service_healthy
       control:
         condition: service_healthy
+      # Orden deliberado (punto en curso): un volumen nombrado vacío
+      # solo copia el contenido/dueño de la ruta de montaje la PRIMERA
+      # vez que algún contenedor lo monta — nunca de nuevo después. Sin
+      # este `depends_on`, frontend podría ganar esa carrera y dejar
+      # `_mantenimiento-gate` root:root (frontend nunca necesita
+      # escribir ahí, solo leer) en vez de appuser:appgroup (que SÍ
+      # necesita Kerberos para escribir el archivo bandera) — confirmado
+      # real: sin este orden, el primer intento de activar mantenimiento
+      # desde /kerberos truena con "Permission denied". `service_started`
+      # basta — la población del volumen ocurre al crear el contenedor,
+      # no hace falta esperar su healthcheck.
+      kerberos:
+        condition: service_started
     environment:
       # Segmento 9b: a dónde reenviar /api/control/* -- por defecto el
       # servicio "control" de este mismo docker-compose.yml, en la misma
@@ -662,6 +692,15 @@ services:
     # (ej. si el 80 del host ya está ocupado por otra cosa).
     ports:
       - "${FRONTEND_PORT:-80}:80"
+    volumes:
+      # Modo mantenimiento manual desde Kerberos (punto en curso): un
+      # subdirectorio NUEVO y propio dentro del árbol estático, nunca la
+      # raíz completa (`/usr/share/nginx/html` a secas aquí borraría
+      # todos los archivos que el Dockerfile ya copió ahí) — ver
+      # mantenimiento-gate.conf, que revisa el archivo bandera dentro de
+      # esta ruta además del mecanismo manual de siempre (SSH + `docker
+      # exec ... touch/rm`, VULTR/README-VULTR.md), nunca en vez de él.
+      - mantenimiento_gate:/usr/share/nginx/html/_mantenimiento-gate
     networks:
       - fiscal-net
     security_opt:
@@ -690,4 +729,7 @@ volumes:
     driver: local
   filestash_data:
     name: portalfac_filestash_data
+    driver: local
+  mantenimiento_gate:
+    name: portalfac_mantenimiento_gate
     driver: local

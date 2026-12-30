@@ -33,6 +33,17 @@ COPY --from=deps /usr/src/app/node_modules ./node_modules
 COPY . .
 
 RUN chown -R appuser:appgroup /usr/src/app
+
+# Punto de montaje del volumen de "modo mantenimiento" (ver
+# docker-compose.yml, `mantenimiento_gate` — routes/mantenimiento.js es
+# el único código de todo Kerberos con permiso de escritura, y SOLO aquí
+# adentro). Un volumen nombrado vacío hereda el dueño/permisos de esta
+# ruta tal como queda en la imagen al momento de su primer montaje —
+# sin este chown, Docker lo deja root:root y appuser truena con
+# "Permission denied" al primer intento de activar/desactivar
+# mantenimiento (confirmado real, mismo bug-shape que el gotcha ya
+# documentado para backend/Dockerfile y el volumen de uploads).
+RUN mkdir -p /mantenimiento-gate && chown appuser:appgroup /mantenimiento-gate
 USER appuser
 
 EXPOSE 4100

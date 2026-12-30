@@ -4,9 +4,16 @@
    así que un script embebido en el HTML quedaría bloqueado por el
    navegador sin ningún error visible en la página.
 
-   Vista 100% de solo lectura: no existe ninguna acción que detenga,
-   reinicie o elimine un contenedor — ni deshabilitada. Lo único
-   interactivo es abrir la bitácora de un contenedor. */
+   Vista de solo lectura sobre contenedores: no existe ninguna acción
+   que detenga, reinicie o elimine un contenedor — ni deshabilitada. Lo
+   único interactivo ahí es abrir la bitácora de un contenedor. Única
+   excepción de todo el tablero (punto en curso): el switch de "Modo
+   mantenimiento" en la tarjeta "Estado general de Clarvo" — nunca toca
+   un contenedor, solo prende/apaga un archivo bandera que nginx ya
+   revisa (ver kerberos/routes/mantenimiento.js). Pide confirmación
+   explícita antes de ACTIVAR (apaga el sitio para todos los
+   visitantes); desactivar no la pide, para no estorbar en el momento
+   real en que se usa esto (recuperar rápido de un deploy fallido). */
 (function () {
   'use strict';
 
@@ -59,6 +66,12 @@
     btnLimpiezaHistorial: document.getElementById('btn-limpieza-historial'),
     limpiezaPanel: document.getElementById('limpieza-panel'),
     limpiezaPanelBody: document.getElementById('limpieza-panel-body'),
+    mantSwitch: document.getElementById('mant-switch'),
+    mantBanner: document.getElementById('mant-banner'),
+    mantBannerTexto: document.getElementById('mant-banner-texto'),
+    mantConfirmOverlay: document.getElementById('mant-confirm-overlay'),
+    mantConfirmAceptar: document.getElementById('mant-confirm-aceptar'),
+    mantConfirmCancelar: document.getElementById('mant-confirm-cancelar'),
   };
 
   var estado = {
@@ -813,6 +826,77 @@
     });
   }
 
+  // ---------- Modo mantenimiento manual (punto en curso) ----------
+  // Único endpoint de escritura de todo Kerberos — ver
+  // kerberos/routes/mantenimiento.js para las garantías que se
+  // mantienen intactas (nunca toca contenedores, solo un archivo
+  // bandera en un volumen compartido con frontend).
+
+  function pintarMantenimiento(cuerpo) {
+    var activo = !!cuerpo.activo;
+    els.mantSwitch.setAttribute('aria-checked', activo ? 'true' : 'false');
+    if (activo) {
+      els.mantBannerTexto.textContent = 'Modo mantenimiento ACTIVO' +
+        (cuerpo.desde ? ' desde ' + tiempoRelativo(cuerpo.desde) : '') +
+        ' — clarvo.mx muestra la pantalla de mantenimiento a todos los visitantes. /kerberos sigue accesible.';
+      els.mantBanner.hidden = false;
+    } else {
+      els.mantBanner.hidden = true;
+    }
+  }
+
+  function cargarMantenimiento() {
+    return Sesion.pedir('/mantenimiento').then(function (cuerpo) {
+      pintarMantenimiento(cuerpo);
+      return true;
+    }).catch(function (err) {
+      if (err instanceof Sesion.ErrorSesion) throw err;
+      // Sin dato disponible: deja el switch como estaba la última vez
+      // (nunca lo apaga a ciegas, para no mostrar "inactivo" por un
+      // error de red cuando en realidad puede seguir activo).
+      return false;
+    });
+  }
+
+  function aplicarMantenimiento(activar) {
+    els.mantSwitch.disabled = true;
+    return Sesion.enviar('/mantenimiento', { activo: activar }).then(function (cuerpo) {
+      pintarMantenimiento(cuerpo);
+    }).catch(function (err) {
+      if (err instanceof Sesion.ErrorSesion) {
+        cerrarSesionPorExpiracion();
+        return;
+      }
+      window.alert('No se pudo ' + (activar ? 'activar' : 'desactivar') + ' el modo mantenimiento: ' + err.message);
+    }).then(function () {
+      els.mantSwitch.disabled = false;
+    });
+  }
+
+  // Activar SÍ pide confirmación explícita (apaga el sitio para todos
+  // los visitantes de inmediato) — desactivar no la pide, a propósito:
+  // es la vía de recuperación rápida de un despliegue que salió mal, el
+  // momento real en que se usa este switch no debe tener fricción extra.
+  els.mantSwitch.addEventListener('click', function () {
+    var activoAhora = els.mantSwitch.getAttribute('aria-checked') === 'true';
+    if (activoAhora) {
+      aplicarMantenimiento(false);
+      return;
+    }
+    els.mantConfirmOverlay.hidden = false;
+    els.mantConfirmAceptar.focus();
+  });
+  els.mantConfirmCancelar.addEventListener('click', function () {
+    els.mantConfirmOverlay.hidden = true;
+  });
+  els.mantConfirmOverlay.addEventListener('click', function (e) {
+    if (e.target === els.mantConfirmOverlay) els.mantConfirmOverlay.hidden = true;
+  });
+  els.mantConfirmAceptar.addEventListener('click', function () {
+    els.mantConfirmOverlay.hidden = true;
+    aplicarMantenimiento(true);
+  });
+
   // ---------- Limpieza de contenedores huérfanos (punto 478) ----------
   // Kerberos nunca ejecuta la limpieza ni toca el socket de Docker en
   // modo escritura para esto — solo lee el historial que escribe
@@ -900,7 +984,7 @@
   }
 
   function cargarTodo() {
-    return Promise.all([cargarOverview(), cargarContenedores(), cargarSalud()])
+    return Promise.all([cargarOverview(), cargarContenedores(), cargarSalud(), cargarMantenimiento()])
       .then(function (resultados) {
         actualizarChip(resultados);
         pintarGraficas();

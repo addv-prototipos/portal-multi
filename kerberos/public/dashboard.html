@@ -87,6 +87,19 @@
           <span class="estado-general-pct tabular" id="estado-general-pct">—</span>
         </div>
         <p class="estado-general-sub">Sitio, admin, portal de clientes, control y backend — un vistazo rápido antes de entrar al detalle.</p>
+        <div class="mant-control">
+          <span class="mant-label">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            Modo mantenimiento
+          </span>
+          <button type="button" class="mant-switch" id="mant-switch" role="switch" aria-checked="false" aria-label="Modo mantenimiento de clarvo.mx">
+            <span class="mant-switch-knob"></span>
+          </button>
+        </div>
+        <div class="mant-banner" id="mant-banner" hidden role="status">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+          <span id="mant-banner-texto"></span>
+        </div>
         <div class="aviso-vacio" id="aviso-salud" hidden role="alert" style="margin-top:14px">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
           <span id="aviso-salud-texto"></span>
@@ -162,6 +175,22 @@
         </button>
       </div>
       <div class="modal-logs-body" id="modal-logs-body" tabindex="0"></div>
+    </div>
+  </div>
+
+  <!-- Confirmación de "Activar modo mantenimiento" (punto en curso) —
+       solo se pide al ACTIVAR, nunca al desactivar (ver dashboard.js). -->
+  <div class="modal-overlay" id="mant-confirm-overlay" hidden>
+    <div class="modal-confirm" role="dialog" aria-modal="true" aria-labelledby="mant-confirm-titulo">
+      <h3 id="mant-confirm-titulo">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+        ¿Activar modo mantenimiento?
+      </h3>
+      <p>Esto pone a <strong>clarvo.mx</strong> en pantalla de mantenimiento para TODOS los visitantes ahora mismo. <code>/kerberos</code> sigue accesible.</p>
+      <div class="mant-confirm-botones">
+        <button type="button" class="btn-cancelar" id="mant-confirm-cancelar">Cancelar</button>
+        <button type="button" class="btn-activar" id="mant-confirm-aceptar">Sí, activar ahora</button>
+      </div>
     </div>
   </div>
 

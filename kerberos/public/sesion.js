@@ -106,6 +106,33 @@
     });
   }
 
+  // POST autenticado a /api/kerberos/* — hoy solo lo usa el switch de
+  // "Modo mantenimiento" (único endpoint de escritura de todo Kerberos,
+  // ver kerberos/routes/mantenimiento.js). Mismo manejo de 401/errores
+  // que pedir(), separado porque pedir() es GET-only a propósito (el
+  // resto del tablero es de solo lectura y así queda explícito en el
+  // propio código, no solo en un comentario).
+  function enviar(ruta, cuerpo) {
+    return fetch(API_BASE + ruta, {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, getAuthHeader()),
+      body: JSON.stringify(cuerpo || {}),
+    }).then(function (res) {
+      if (res.status === 401) {
+        limpiarSesion();
+        throw new ErrorSesion();
+      }
+      return res.json().then(function (respuesta) {
+        if (!res.ok || respuesta.ok === false) {
+          throw new Error((respuesta && respuesta.error) || 'No se pudo completar la acción.');
+        }
+        return respuesta;
+      }, function () {
+        throw new Error('El servidor respondió algo que no se pudo leer.');
+      });
+    });
+  }
+
   window.KerberosSesion = {
     API_BASE: API_BASE,
     base64Utf8: base64Utf8,
@@ -116,6 +143,7 @@
     getAuthHeader: getAuthHeader,
     limpiarSesion: limpiarSesion,
     pedir: pedir,
+    enviar: enviar,
     ErrorSesion: ErrorSesion,
   };
 })();
