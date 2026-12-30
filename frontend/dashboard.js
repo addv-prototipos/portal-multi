@@ -129,9 +129,14 @@
   // Punto en curso: sin Facturación activa no hay nada que subir ni
   // ningún folio que consultar — se ocultan los 2 tiles y toda la
   // sección "Mis solicitudes" en vez de dejar que /api/tickets responda
-  // 404 (requiereFeature) y se vea como un error roto.
-  function aplicarGatingFacturacion(facturacionHabilitada) {
-    if (facturacionHabilitada) return;
+  // 404 (requiereFeature) y se vea como un error roto. Mismo criterio
+  // cuando Facturación SÍ está activa pero ESTA cuenta no tiene RFC real
+  // (eligió "no quiero facturar por ahora" al registrarse, ver wizard de
+  // login.html) — el backend ya rechaza esas rutas con 403 RFC_REQUERIDO
+  // (requiereRfcReal, server.js), esto solo evita ofrecer en la UI un
+  // control que el cliente no puede usar.
+  function aplicarGatingFacturacion(facturacionHabilitada, tieneRfc) {
+    if (facturacionHabilitada && tieneRfc) return;
     document.getElementById('tile-csf')?.remove();
     document.getElementById('tile-tickets')?.remove();
     document.getElementById('portal-solicitudes')?.remove();
@@ -215,10 +220,11 @@
     const rfc = await requireSession();
     if (!rfc) return;
     const facturacionHabilitada = window.Portal.sesion ? window.Portal.sesion.facturacionHabilitada : true;
-    aplicarGatingFacturacion(facturacionHabilitada);
+    const tieneRfc = window.Portal.sesion ? window.Portal.sesion.tieneRfc !== false : true;
+    aplicarGatingFacturacion(facturacionHabilitada, tieneRfc);
     const nombre = window.Portal.sesion ? window.Portal.sesion.nombre : '';
     aplicarCardPerfil(nombre);
-    if (facturacionHabilitada) await cargarTickets();
+    if (facturacionHabilitada && tieneRfc) await cargarTickets();
     aplicarTileCredito();
   })();
 })();

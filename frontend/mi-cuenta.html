@@ -56,6 +56,35 @@
       </form>
     </div>
 
+    <!-- Datos fiscales: oculta por completo sin Facturación activa (ver
+         mi-cuenta.js, aplicarTarjetaFiscal) — un cliente que eligió "no
+         quiero facturar por ahora" al registrarse (login.html) puede
+         agregar su RFC aquí cuando quiera empezar a pedir factura. -->
+    <div class="card" id="card-datos-fiscales" hidden>
+      <h2 class="mi-cuenta-card-titulo">Datos fiscales</h2>
+
+      <div id="fiscal-con-rfc" hidden>
+        <div class="field">
+          <label for="fiscal-rfc-actual">RFC</label>
+          <input type="text" id="fiscal-rfc-actual" disabled />
+        </div>
+        <p class="field-hint">Ya tienes tu RFC registrado.</p>
+      </div>
+
+      <form id="form-fiscal-rfc" hidden>
+        <p class="field-hint">Aún no tienes un RFC registrado. Agrégalo para empezar a pedir factura de tus compras.</p>
+        <div class="field">
+          <label for="fiscal-rfc">RFC</label>
+          <input type="text" id="fiscal-rfc" maxlength="13" placeholder="XAXX010101000" autocapitalize="characters" autocomplete="off" />
+          <p class="field-error" id="error-fiscal-rfc" role="alert"></p>
+        </div>
+        <p class="field-error" id="fiscal-error-general" role="alert"></p>
+        <button type="submit" class="btn btn-primary btn-block" id="btn-fiscal">
+          <span id="btn-fiscal-label">Guardar RFC</span>
+        </button>
+      </form>
+    </div>
+
     <div class="card">
       <h2 class="mi-cuenta-card-titulo">Cambiar contraseña</h2>
       <form id="form-password" novalidate>

@@ -13,6 +13,15 @@
     btnDatosLabel: document.getElementById('btn-datos-label'),
     datosErrorGeneral: document.getElementById('datos-error-general'),
 
+    cardDatosFiscales: document.getElementById('card-datos-fiscales'),
+    fiscalConRfc: document.getElementById('fiscal-con-rfc'),
+    fiscalRfcActual: document.getElementById('fiscal-rfc-actual'),
+    formFiscalRfc: document.getElementById('form-fiscal-rfc'),
+    fiscalRfc: document.getElementById('fiscal-rfc'),
+    btnFiscal: document.getElementById('btn-fiscal'),
+    btnFiscalLabel: document.getElementById('btn-fiscal-label'),
+    fiscalErrorGeneral: document.getElementById('fiscal-error-general'),
+
     formPassword: document.getElementById('form-password'),
     passwordActual: document.getElementById('password-actual'),
     passwordNueva: document.getElementById('password-nueva'),
@@ -36,6 +45,11 @@
   function validarTelefono(telefono) {
     const limpio = String(telefono || '').replace(/[\s\-()]/g, '');
     return /^\d{10}$/.test(limpio);
+  }
+
+  // Mismo patrón que login.js/validarRFC — sin bundler, se repite aquí.
+  function validarRFC(rfc) {
+    return /^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/i.test(String(rfc || '').trim());
   }
 
   function evaluarReglasPassword(password) {
@@ -87,8 +101,25 @@
       // correo capturado — un cliente sin correo aún no tiene nada que
       // pudiera verse afectado.
       if (els.hintDatosEmail) els.hintDatosEmail.hidden = !emailOriginal;
+      aplicarTarjetaFiscal(data.facturacionHabilitada !== false, Boolean(data.tieneRfc), data.rfc);
     } catch (err) {
       els.datosErrorGeneral.textContent = 'No se pudieron cargar tus datos.';
+    }
+  }
+
+  // Tarjeta "Datos fiscales": oculta por completo sin Facturación activa
+  // (no tiene caso agregar un RFC que nunca se va a usar). Con
+  // Facturación activa, muestra RFC de solo lectura si la cuenta ya lo
+  // tiene, o el formulario de alta si todavía es un identificador interno
+  // (SINFISCAL-*, ver login.js — wizard de registro sin RFC).
+  function aplicarTarjetaFiscal(facturacionHabilitada, tieneRfc, rfc) {
+    if (!els.cardDatosFiscales) return;
+    els.cardDatosFiscales.hidden = !facturacionHabilitada;
+    if (!facturacionHabilitada) return;
+    if (els.fiscalConRfc) els.fiscalConRfc.hidden = !tieneRfc;
+    if (els.formFiscalRfc) els.formFiscalRfc.hidden = tieneRfc;
+    if (tieneRfc) {
+      if (els.fiscalRfcActual) els.fiscalRfcActual.value = rfc || '';
     }
   }
 
@@ -150,6 +181,49 @@
       setDatosLoading(false);
     }
   });
+
+  // ---------- Agregar RFC (Datos fiscales) ----------
+  function setFiscalLoading(cargando) {
+    els.btnFiscal.disabled = cargando;
+    els.btnFiscal.setAttribute('aria-busy', String(cargando));
+    els.btnFiscalLabel.textContent = cargando ? 'Guardando…' : 'Guardar RFC';
+  }
+
+  if (els.formFiscalRfc) {
+    els.formFiscalRfc.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      setFieldError('fiscal-rfc', '');
+      els.fiscalErrorGeneral.textContent = '';
+
+      const rfc = els.fiscalRfc.value.trim().toUpperCase();
+      if (!validarRFC(rfc)) {
+        setFieldError('fiscal-rfc', 'Ingresa un RFC válido.');
+        return;
+      }
+
+      setFiscalLoading(true);
+      try {
+        const res = await fetch(`${API_BASE}/mi-cuenta/rfc`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ rfc }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (res.status === 409) setFieldError('fiscal-rfc', data.error || 'Ese RFC ya está en uso.');
+          else els.fiscalErrorGeneral.textContent = data.error || 'No se pudo guardar tu RFC.';
+          return;
+        }
+        aplicarTarjetaFiscal(true, true, data.rfc);
+        showToast('Tu RFC se guardó correctamente.');
+      } catch (err) {
+        els.fiscalErrorGeneral.textContent = 'No se pudo conectar con el servidor.';
+      } finally {
+        setFiscalLoading(false);
+      }
+    });
+  }
 
   // ---------- Cambiar contraseña ----------
   function setPasswordLoading(cargando) {

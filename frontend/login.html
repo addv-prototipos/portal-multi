@@ -73,9 +73,38 @@
       <!-- ---------- Crear cuenta ---------- -->
       <section class="auth-panel" id="panel-registro" aria-labelledby="registro-title">
         <h1 id="registro-title">Crea tu cuenta</h1>
-        <p class="panel-subtitle">Necesitamos tu correo electrónico, tu teléfono y el RFC con el que vas a facturar.</p>
+        <p class="panel-subtitle" id="registro-subtitle">Necesitamos tu correo electrónico, tu teléfono y el RFC con el que vas a facturar.</p>
+
+        <!-- Paso 1 de 2 (solo con Facturación activa en este tenant): una
+             sola pregunta antes de mostrar cualquier campo fiscal. Oculto
+             por defecto — login.js lo muestra solo si Facturación está
+             activa (ver cargarGatingRegistro/aplicarGatingRegistro). -->
+        <div id="registro-step1" hidden>
+          <div class="steps-row" aria-hidden="true"><div class="dot is-active"></div><div class="dot"></div></div>
+          <p class="registro-step1-pregunta">¿Vas a facturar tus compras aquí?</p>
+          <div class="big-choice" role="group" aria-label="¿Vas a facturar tus compras aquí?">
+            <button type="button" class="big-btn is-primary" id="registro-opcion-si">
+              Sí, quiero mi RFC registrado
+              <small>Pediremos tu RFC o Constancia en el siguiente paso</small>
+            </button>
+            <button type="button" class="big-btn" id="registro-opcion-no">
+              Aún no tengo RFC o no quiero facturar por ahora
+              <small>Podrás agregar tu RFC cuando quieras, desde Mi cuenta</small>
+            </button>
+          </div>
+        </div>
 
         <form id="form-registro" novalidate>
+          <!-- Paso 2 de 2: oculto hasta elegir una opción en el paso 1
+               (si el tenant tiene Facturación activa) — si no la tiene,
+               login.js lo muestra de una vez, sin paso 1, igual que
+               siempre. -->
+          <div id="registro-step2">
+          <button type="button" class="auth-back-link" id="btn-registro-atras" hidden>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M15 19l-7-7 7-7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Atrás
+          </button>
+          <p class="field-hint" id="registro-step2-sin-rfc-hint" hidden>Sin problema — podrás agregar tu RFC cuando quieras, desde Mi cuenta, en cuanto quieras empezar a facturar.</p>
           <div class="field" id="registro-csf-field">
             <label>Alta con Constancia (opcional)</label>
             <div class="dropzone" id="registro-csf-dropzone" tabindex="0" role="button" aria-label="Subir Constancia para prellenar RFC y tipo de persona">
@@ -164,6 +193,7 @@
           <button type="submit" class="btn btn-primary btn-block" id="btn-registro">
             <span id="btn-registro-label">Crear cuenta</span>
           </button>
+          </div>
         </form>
 
         <p class="auth-switch">

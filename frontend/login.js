@@ -69,6 +69,14 @@
     registroTipoMoral: document.getElementById('registro-tipo-moral'),
     registroTipoHint: document.getElementById('registro-tipo-hint'),
 
+    registroSubtitle: document.getElementById('registro-subtitle'),
+    registroStep1: document.getElementById('registro-step1'),
+    registroStep2: document.getElementById('registro-step2'),
+    registroOpcionSi: document.getElementById('registro-opcion-si'),
+    registroOpcionNo: document.getElementById('registro-opcion-no'),
+    btnRegistroAtras: document.getElementById('btn-registro-atras'),
+    registroSinRfcHint: document.getElementById('registro-step2-sin-rfc-hint'),
+
     panelCambiarPassword: document.getElementById('panel-cambiar-password'),
     formCambiarPassword: document.getElementById('form-cambiar-password'),
     cambiarPasswordNueva: document.getElementById('cambiar-password-nueva'),
@@ -98,7 +106,15 @@
   // un identificador interno (ver POST /api/auth/registro). Se consulta
   // ANTES de que exista sesión, por eso es un endpoint público aparte
   // (GET /api/config/registro, sin datos sensibles — un solo booleano).
+  //
+  // Con Facturación activa, el registro ahora es un wizard de 2 pasos:
+  // paso 1 (#registro-step1) pregunta si el visitante va a facturar aquí;
+  // según la respuesta, el paso 2 (#registro-step2, el form de siempre)
+  // muestra u oculta CSF/Tipo de persona/RFC. Sin Facturación activa no
+  // hay nada que preguntar — se salta el paso 1 y el paso 2 aparece
+  // directo, sin RFC, igual que antes de este punto.
   let facturacionHabilitadaRegistro = true;
+  let quiereFacturar = true;
   async function cargarGatingRegistro() {
     try {
       const res = await fetch(`${API_BASE}/config/registro`);
@@ -109,15 +125,53 @@
     }
     aplicarGatingRegistro();
   }
-  function aplicarGatingRegistro() {
-    const oculto = !facturacionHabilitadaRegistro;
+  function aplicarCamposFiscales(oculto) {
     if (els.registroRfcField) els.registroRfcField.hidden = oculto;
     // El bloque CSF oculto basta — "Tipo de persona" solo se muestra desde
     // dentro de ese mismo flujo (detección por PDF), nunca aparece solo.
     if (els.registroCsfField) els.registroCsfField.hidden = oculto;
     if (els.registroRfc) els.registroRfc.required = !oculto;
+    if (els.registroSinRfcHint) els.registroSinRfcHint.hidden = !oculto;
+  }
+  function mostrarRegistroStep1() {
+    if (els.registroStep1) els.registroStep1.hidden = false;
+    if (els.registroStep2) els.registroStep2.hidden = true;
+  }
+  function elegirRegistroStep(elegirFacturar) {
+    quiereFacturar = elegirFacturar;
+    aplicarCamposFiscales(!elegirFacturar);
+    if (els.registroStep1) els.registroStep1.hidden = true;
+    if (els.registroStep2) {
+      els.registroStep2.hidden = false;
+      const primerCampo = els.registroStep2.querySelector('input:not([hidden]):not([disabled]), input:not([type="hidden"])');
+      // Primer campo visible del paso 2 — mueve el foco ahí al avanzar,
+      // para que un lector de pantalla siga la secuencia del wizard en
+      // vez de quedarse en el botón que ya desapareció.
+      const foco = elegirFacturar
+        ? (els.registroCsfDropzone || els.registroRfc)
+        : els.registroEmail;
+      if (foco) foco.focus();
+    }
+    if (els.btnRegistroAtras) els.btnRegistroAtras.hidden = false;
+  }
+  function aplicarGatingRegistro() {
+    if (!facturacionHabilitadaRegistro) {
+      // Sin Facturación activa: nunca hay paso 1 que mostrar.
+      if (els.registroStep1) els.registroStep1.hidden = true;
+      if (els.registroStep2) els.registroStep2.hidden = false;
+      if (els.btnRegistroAtras) els.btnRegistroAtras.hidden = true;
+      aplicarCamposFiscales(true);
+      quiereFacturar = true; // irrelevante: el backend ignora este campo cuando facturacionActiva es false
+      return;
+    }
+    mostrarRegistroStep1();
+    if (els.btnRegistroAtras) els.btnRegistroAtras.hidden = true;
   }
   cargarGatingRegistro();
+
+  if (els.registroOpcionSi) els.registroOpcionSi.addEventListener('click', () => elegirRegistroStep(true));
+  if (els.registroOpcionNo) els.registroOpcionNo.addEventListener('click', () => elegirRegistroStep(false));
+  if (els.btnRegistroAtras) els.btnRegistroAtras.addEventListener('click', () => mostrarRegistroStep1());
 
   const SVG_TOAST_CHECK = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2"/><path d="M8 12.5l2.5 2.5L16 9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const SVG_TOAST_ALERTA = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 9v4M12 17h.01M10.3 3.9L2.7 17a2 2 0 001.7 3h15.2a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -442,8 +496,9 @@
     const password = els.registroPassword.value;
     const passwordConfirmar = els.registroPasswordConfirmar.value;
 
+    const requiereRfcAlRegistrar = facturacionHabilitadaRegistro && quiereFacturar;
     let valido = true;
-    if (facturacionHabilitadaRegistro && !validarRFC(rfc)) {
+    if (requiereRfcAlRegistrar && !validarRFC(rfc)) {
       setFieldError('registro-rfc', 'Ingresa un RFC válido.');
       valido = false;
     }
@@ -471,7 +526,7 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ rfc, email, telefono, password }),
+        body: JSON.stringify({ rfc, email, telefono, password, quiereFacturar }),
       });
       const data = await res.json().catch(() => ({}));
 
@@ -481,7 +536,7 @@
       }
 
       // 241 — si se subió constancia en el registro, guardarla automáticamente (reuso POST /api/registro)
-      if (registroCsfFile && registroCsfDatos) {
+      if (requiereRfcAlRegistrar && registroCsfFile && registroCsfDatos) {
         try {
           const fdCsf = new FormData();
           // tipo_persona viene del PDF; si no se detectó, no se manda (backend lo trata como opcional)

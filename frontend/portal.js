@@ -147,6 +147,7 @@
       if (label) label.textContent = data.tieneRfc ? data.rfc : data.nombre || 'Mi cuenta';
       window.Portal.sesion = {
         rfc: data.tieneRfc ? data.rfc : null,
+        tieneRfc: Boolean(data.tieneRfc),
         nombre: data.nombre || '',
         facturacionHabilitada: data.facturacionHabilitada !== false,
       };

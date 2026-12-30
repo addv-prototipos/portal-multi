@@ -74,6 +74,17 @@ describe('Tickets', () => {
       expect(pool.query).not.toHaveBeenCalled();
     });
 
+    test('cuenta sin RFC real (SINFISCAL-*) responde 403 RFC_REQUERIDO, nunca procesa el adjunto', async () => {
+      const cookieSinFiscal = `sesion_usuario=${crearTokenSesion('SINFISCAL-AAAA1111BBBB2222')}`;
+      pool.query.mockResolvedValueOnce([[]]); // getConfiguracionGlobal (requiereFacturacionActiva, sin tenant)
+
+      const res = await request(app).post('/api/tickets').set('Cookie', cookieSinFiscal);
+
+      expect(res.status).toBe(403);
+      expect(res.body.codigo).toBe('RFC_REQUERIDO');
+      expect(pool.query).toHaveBeenCalledTimes(1);
+    });
+
     test('sin imagen adjunta responde 400', async () => {
       pool.query.mockResolvedValueOnce([[{ id: 1 }]]); // registro (constancia) existe
       pool.query.mockResolvedValueOnce(configGlobalConOrdenesDeshabilitadas());
@@ -354,12 +365,37 @@ describe('Tickets', () => {
       expect(res.body.tickets).toEqual([ticket]);
       expect(pool.query).toHaveBeenCalledWith(expect.stringContaining('WHERE rfc = ?'), [RFC]);
     });
+
+    // Punto en curso: wizard de registro sin RFC — Facturación activa a
+    // nivel tenant ya no basta, esta cuenta también necesita RFC real
+    // (requiereRfcReal, después de requiereFacturacionActiva).
+    test('cuenta sin RFC real (SINFISCAL-*) responde 403 RFC_REQUERIDO, nunca consulta tickets', async () => {
+      const cookieSinFiscal = `sesion_usuario=${crearTokenSesion('SINFISCAL-AAAA1111BBBB2222')}`;
+      pool.query.mockResolvedValueOnce([[]]); // getConfiguracionGlobal (requiereFacturacionActiva, sin tenant)
+
+      const res = await request(app).get('/api/tickets').set('Cookie', cookieSinFiscal);
+
+      expect(res.status).toBe(403);
+      expect(res.body.codigo).toBe('RFC_REQUERIDO');
+      expect(pool.query).toHaveBeenCalledTimes(1); // nunca llega al SELECT de tickets
+    });
   });
 
   describe('GET /api/tickets/:id/factura', () => {
     test('sin sesión responde 401', async () => {
       const res = await request(app).get('/api/tickets/1/factura');
       expect(res.status).toBe(401);
+    });
+
+    test('cuenta sin RFC real (SINFISCAL-*) responde 403 RFC_REQUERIDO', async () => {
+      const cookieSinFiscal = `sesion_usuario=${crearTokenSesion('SINFISCAL-AAAA1111BBBB2222')}`;
+      pool.query.mockResolvedValueOnce([[]]); // getConfiguracionGlobal (requiereFacturacionActiva, sin tenant)
+
+      const res = await request(app).get('/api/tickets/1/factura').set('Cookie', cookieSinFiscal);
+
+      expect(res.status).toBe(403);
+      expect(res.body.codigo).toBe('RFC_REQUERIDO');
+      expect(pool.query).toHaveBeenCalledTimes(1);
     });
 
     test('id no numérico responde 400', async () => {

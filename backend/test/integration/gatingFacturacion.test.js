@@ -115,6 +115,53 @@ describe('Consistencia de gating Facturación — RFC condicional', () => {
       expect(res.status).toBe(400);
       expect(res.body.error).toMatch(/RFC/);
     });
+
+    // Punto en curso: wizard de registro de login.html — con Facturación
+    // activa, el visitante puede elegir explícitamente "no quiero
+    // facturar por ahora" (quiereFacturar: false) y sigue sin exigirse
+    // RFC, igual que un tenant con Facturación apagada.
+    test('Facturación activa + quiereFacturar=false: no exige RFC, genera identificador interno', async () => {
+      poolControl.query.mockResolvedValueOnce([[tenantFila({ facturacion_habilitada: 1 })]]);
+      pool.query
+        .mockResolvedValueOnce([[]]) // generarIdentificadorSinFiscalUnico
+        .mockResolvedValueOnce([{ insertId: 12 }]); // INSERT
+
+      const res = await request(app)
+        .post('/api/auth/registro')
+        .set('X-Tenant-Slug', 'norte')
+        .send({ email: 'sinrfc@norte.com', telefono: '5512345678', password: 'Abcdefg1', quiereFacturar: false });
+
+      expect(res.status).toBe(201);
+      expect(res.body.rfc).toMatch(/^SINFISCAL-[0-9A-F]{16}$/);
+      const llamadaInsert = pool.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO usuarios'));
+      expect(llamadaInsert[1][0]).toMatch(/^SINFISCAL-/);
+    });
+
+    test('Facturación activa + quiereFacturar omitido (default true): sigue exigiendo RFC (sin regresión)', async () => {
+      poolControl.query.mockResolvedValueOnce([[tenantFila({ facturacion_habilitada: 1 })]]);
+      const res = await request(app)
+        .post('/api/auth/registro')
+        .set('X-Tenant-Slug', 'norte')
+        .send({ email: 'cliente2@norte.com', telefono: '5512345678', password: 'Abcdefg1' });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/RFC/);
+    });
+
+    test('Facturación apagada + quiereFacturar=true: el tenant manda, sigue sin RFC', async () => {
+      poolControl.query.mockResolvedValueOnce([[tenantFila({ facturacion_habilitada: 0 })]]);
+      pool.query
+        .mockResolvedValueOnce([[]]) // generarIdentificadorSinFiscalUnico
+        .mockResolvedValueOnce([{ insertId: 13 }]); // INSERT
+
+      const res = await request(app)
+        .post('/api/auth/registro')
+        .set('X-Tenant-Slug', 'norte')
+        .send({ email: 'cliente3@norte.com', telefono: '5512345678', password: 'Abcdefg1', quiereFacturar: true });
+
+      expect(res.status).toBe(201);
+      expect(res.body.rfc).toMatch(/^SINFISCAL-/);
+    });
   });
 
   describe('POST /api/admin/usuarios (perfil cliente)', () => {

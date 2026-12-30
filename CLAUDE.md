@@ -1207,6 +1207,41 @@ usado en todo este repo hasta hoy) cuenta como prueba de
   aclaraciones", tabla de usuarios). Editar un cliente con Facturación
   apagada **conserva** el RFC/identificador que ya tenga — nunca lo
   regenera ni lo borra.
+- **Registro sin RFC también por elección individual, no solo por
+  Facturación apagada a nivel tenant** (punto 567, 30 dic 2026, trabajo
+  local sin desplegar): con Facturación ACTIVA, `POST /api/auth/registro`
+  ahora acepta `quiereFacturar` (boolean, default `true`) — si el
+  visitante elige explícitamente "no quiero facturar por ahora" (wizard
+  de 2 pasos en `login.html`), se genera el mismo `SINFISCAL-*` de
+  siempre aunque el tenant sí tenga Facturación prendida. Esto abrió un
+  gap nuevo: con Facturación activa a nivel tenant, `requiereFacturacionActiva`
+  (404 si el tenant no la tiene) YA NO basta para bloquear a una cuenta
+  SINFISCAL de llegar a `/api/tickets` — se agregó
+  `requiereRfcReal()` (403 + `codigo:'RFC_REQUERIDO'`, nunca 404 — la
+  ruta sí existe, solo falta RFC en ESTA cuenta), montado junto a
+  `requiereFacturacionActiva` en las 3 rutas que de verdad dependen de
+  `req.userRfc` siendo real (`POST`/`GET /api/tickets`,
+  `GET /api/tickets/:id/factura`) — **nunca** replicado a las ~22 rutas
+  restantes que usan `requiereFacturacionActiva` (son admin-side, sin
+  relación con la cuenta del cliente). Si se agrega una ruta nueva de
+  "pedir factura" del lado del cliente, aplicar el mismo criterio:
+  `requiereFacturacionActiva` SIEMPRE antes de `requiereRfcReal` (el
+  segundo da por hecho que `req.userRfc` ya existe, vía
+  `requireUserAuth`). Agregar el RFC real DESPUÉS del registro
+  (`PUT /api/mi-cuenta/rfc`, nuevo) reemite la cookie de sesión porque
+  el RFC **es** la llave del token (`authUsuario.js:crearTokenSesion`) —
+  nunca un UPDATE simple. Ese endpoint solo permite AGREGAR un RFC a una
+  cuenta SINFISCAL, nunca CAMBIAR uno real ya guardado (alcance
+  distinto, no resuelto aquí). Caveat aceptado a propósito: tablas con
+  copia denormalizada de `rfc` en el momento de un evento pasado
+  (`notificaciones_cliente.rfc`, `reporte_items.rfc`) no se actualizan
+  retroactivamente al agregar el RFC — inofensivo porque, con
+  `requiereRfcReal` ya gateando tickets, una cuenta SINFISCAL nunca pudo
+  generar ese historial. Dashboard (`dashboard.js`) y Mi Cuenta ya
+  reflejan `tieneRfc` (no solo `facturacionHabilitada`) para ocultar/
+  mostrar "Subir constancia"/"Subir tickets"/tarjeta "Datos fiscales" —
+  cualquier tile nuevo del portal de cliente que dependa de un RFC real
+  debe replicar este mismo doble criterio, no solo el flag de tenant.
 - **`db_host` mal grabado**: correr un script de aprovisionamiento con
   `DB_HOST=127.0.0.1` desde el host graba ese valor en
   `control_tenants.tenants.db_host` — el backend (dentro de Docker)

@@ -36039,3 +36039,97 @@ necesitó ningún paso de despliegue propio (ya corría en producción).
 
 Commits pusheados a GitHub antes del deploy: `4fb4841` (Kerberos),
 `3d3147b` (Pedidos/CRM + documentación de los puntos 563-565).
+
+## Punto 567 (30 dic 2026) — Registro sin RFC con Facturación activa (propuesta 5: wizard de 2 pasos)
+
+Trabajo local, verificado real en Docker/MySQL, **sin desplegar** —
+pendiente de permiso explícito para producción (ver
+`feedback_nunca_deploy_sin_permiso.md`).
+
+**Requerimiento del usuario**: con `facturacion_habilitada` y
+`portal_clientes_habilitado` ambos activos (diseño original, RFC
+siempre obligatorio hasta hoy), dar la opción de registrarse SIN RFC
+para el cliente que no quiere facturar pero sí quiere el resto de los
+beneficios del portal — mismo mecanismo que ya existe para tenants con
+Facturación apagada (identificador `SINFISCAL-*`), ahora también
+disponible como elección individual del visitante.
+
+**5 propuestas de UI entregadas en Artifact** (`ui-ux-pro-max` +
+`impeccable`, 5 mockups antes/después con pros/contras/esfuerzo):
+switch arriba del bloque RFC, tarjetas de elección, casilla bajo RFC,
+omitir con fricción, wizard de 2 pasos. **El usuario eligió la
+propuesta 5** (wizard de 2 pasos), con la leyenda de la opción B
+literal: "Aún no tengo RFC o no quiero facturar por ahora".
+
+**Implementado**:
+- `backend/server.js` — `POST /api/auth/registro` acepta
+  `quiereFacturar` (boolean, default `true` — sin este campo en el
+  body, callers existentes conservan el comportamiento de siempre, sin
+  regresión). `requiereRfcAlRegistrar = facturacionActiva &&
+  quiereFacturar` decide si se exige RFC real o se genera
+  `SINFISCAL-*` vía `generarIdentificadorSinFiscalUnico()`.
+- Nuevo middleware `requiereRfcReal(req,res,next)` (403 + `codigo:
+  'RFC_REQUERIDO'`, nunca 404 — a diferencia de
+  `requiereFeature`/`requiereFacturacionActiva`, aquí la ruta sí existe
+  y Facturación sí está activa, solo falta que ESTA cuenta tenga RFC
+  real) — aplicado junto a `requiereFacturacionActiva` en las 3 rutas
+  client-facing que de verdad dependen de un RFC real: `POST
+  /api/tickets`, `GET /api/tickets`, `GET /api/tickets/:id/factura`.
+  Sin esto, un tenant con Facturación activa pero un cliente SINFISCAL
+  podría haber llegado a esas rutas igual (el gate de tenant pasaba),
+  generando tickets con un RFC inválido para el área fiscal — gap real
+  que este punto cierra, no solo oculta en el frontend.
+  **Decisión de alcance**: no se tocó `requiereFacturacionActiva` en
+  las ~22 rutas restantes (casi todas admin-side, sin relación con
+  `req.userRfc`) ni `/api/registro` (CSF upload) — fuera del alcance
+  pedido, y tocar los ~25 sitios habría arrastrado actualizar docenas
+  de tests con conteos de `pool.query` exactos sin beneficio real.
+- `GET /api/mi-cuenta` expone `tieneRfc`/`facturacionHabilitada`
+  (mismo criterio que `GET /api/auth/me`).
+- Nuevo `PUT /api/mi-cuenta/rfc` — agrega RFC real a una cuenta
+  `SINFISCAL-*` (nunca permite CAMBIAR un RFC real ya guardado, eso es
+  alcance distinto). Reemite la cookie de sesión
+  (`establecerCookieSesion`) porque el RFC **es** la llave del token de
+  sesión (`authUsuario.js:crearTokenSesion`). Caveat documentado a
+  propósito en el código: `notificaciones_cliente.rfc`/
+  `reporte_items.rfc` (copias denormalizadas) no se actualizan
+  retroactivamente — aceptable porque, con `requiereRfcReal` ya
+  gateando tickets, una cuenta SINFISCAL nunca pudo generar ese
+  historial.
+- `frontend/login.html`/`login.js` — wizard de 2 pasos real en el panel
+  de registro: paso 1 (`#registro-step1`, oculto si Facturación está
+  apagada — en ese caso se salta directo al paso 2 sin RFC, igual que
+  siempre) pregunta "¿Vas a facturar tus compras aquí?" con 2
+  `big-btn`; paso 2 (`#registro-step2`, el form de siempre) muestra u
+  oculta CSF/Tipo de persona/RFC según la elección, con botón "Atrás"
+  (`.auth-back-link`, patrón ya existente, reusado) y foco automático
+  en el primer campo del paso 2 (accesibilidad). CSS nuevo en
+  `auth.css` (`.steps-row`/`.dot`/`.big-choice`/`.big-btn`), navy/cian
+  + hover unificado del sitio, cero emojis.
+- `frontend/portal.js`/`dashboard.js` — `tieneRfc` viaja en
+  `window.Portal.sesion`; `aplicarGatingFacturacion()` ahora oculta
+  "Subir constancia"/"Subir tickets"/"Mis solicitudes" si
+  `!facturacionHabilitada || !tieneRfc` (antes solo el primero).
+- `frontend/mi-cuenta.html`/`mi-cuenta.js` — tarjeta nueva "Datos
+  fiscales" (oculta por completo sin Facturación activa): RFC de solo
+  lectura si ya es real, o formulario "Guardar RFC" si sigue siendo
+  `SINFISCAL-*`.
+
+**Pruebas**: 1600/1600 Jest backend en verde (80 suites, cero
+regresiones) — incluye 11 tests nuevos (`gatingFacturacion.test.js`:
+3 casos de `quiereFacturar`; `tickets.test.js`: 3 casos de
+`requiereRfcReal`; `miCuentaCliente.test.js`: 2 casos de `tieneRfc` en
+GET + 6 casos de `PUT /api/mi-cuenta/rfc`). Verificación funcional
+real en Docker (rebuild + recreate de `backend`/`frontend`,
+`clarvo-app` local): wizard completo en ambos caminos, cuenta
+SINFISCAL creada y dashboard oculta los 3 tiles correctos, "Agregar
+RFC" desde Mi Cuenta reemite la cookie y el dashboard revierte el
+gating solo, flujo clásico "Sí, quiero mi RFC registrado" sin
+regresión, responsive confirmado a 501px de ancho (sin overflow
+horizontal, botones legibles).
+
+**Pendiente, fuera de alcance a propósito** (mismo criterio de
+segmentación del protocolo): alta manual de cliente desde `/admin`
+(línea de `requiereFeature`/`POST /api/admin/usuarios`, perfil
+cliente) no tiene esta misma opción — es una vía de entrada distinta,
+sin mockup aprobado para su UI, no se tocó.

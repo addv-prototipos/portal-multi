@@ -1906,14 +1906,22 @@ app.post(
     // Facturación apagada en este tenant: el RFC deja de pedirse (no
     // tiene para qué facturar) — se genera un identificador interno en
     // su lugar. Facturación prendida (o sitio base, sin tenant):
-    // comportamiento idéntico a siempre, RFC obligatorio.
+    // comportamiento idéntico a siempre, RFC obligatorio — SALVO que el
+    // propio visitante elija explícitamente "no quiero facturar por
+    // ahora" (wizard de 2 pasos, login.html), caso en el que también se
+    // genera el identificador interno aunque el tenant sí tenga
+    // Facturación activa. `quiereFacturar` default true (sin este campo
+    // en el body, callers existentes conservan el comportamiento de
+    // siempre — sin regresión).
     const facturacionActiva = await facturacionActivaEnRequest(req);
+    const quiereFacturar = body.quiereFacturar !== false;
+    const requiereRfcAlRegistrar = facturacionActiva && quiereFacturar;
     const rfcCapturado = sanitizeText(body.rfc, 13).toUpperCase();
     const email = sanitizeText(body.email, 200).toLowerCase();
     const telefono = sanitizeText(body.telefono, 20);
     const password = typeof body.password === 'string' ? body.password : '';
 
-    if (facturacionActiva && !isValidRFCRequerido(rfcCapturado)) {
+    if (requiereRfcAlRegistrar && !isValidRFCRequerido(rfcCapturado)) {
       return res.status(400).json({ error: 'Ingresa un RFC válido.' });
     }
     if (!email || !isValidEmail(email)) {
@@ -1927,9 +1935,9 @@ app.post(
       return res.status(400).json({ error: errorPassword });
     }
 
-    const rfc = facturacionActiva ? rfcCapturado : await generarIdentificadorSinFiscalUnico();
+    const rfc = requiereRfcAlRegistrar ? rfcCapturado : await generarIdentificadorSinFiscalUnico();
 
-    if (facturacionActiva) {
+    if (requiereRfcAlRegistrar) {
       const [existentes] = await pool.query('SELECT id FROM usuarios WHERE rfc = ?', [rfc]);
       if (existentes.length > 0) {
         return res.status(409).json({ error: 'Ya existe una cuenta registrada con este RFC. Inicia sesión.' });
@@ -2016,6 +2024,26 @@ function generarIdentificadorSinFiscal() {
 // un identificador interno sin sentido para él.
 function tieneRfcReal(rfc) {
   return isValidRFCRequerido(rfc);
+}
+
+// Candado de cuenta (no de módulo): a diferencia de requiereFeature()/
+// requiereFacturacionActiva (404, "la ruta no existe para este tenant"),
+// aquí la ruta sí existe y Facturación sí está activa — lo que falta es
+// que ESTA cuenta tenga un RFC real (eligió "no quiero facturar por
+// ahora" al registrarse). 403 con código, mismo criterio que el bloqueo
+// por suscripción (TENANT_SUSPENDIDO) — el mensaje ayuda al cliente a
+// resolverlo en vez de simular que la ruta no existe. Se monta DESPUÉS de
+// requiereFacturacionActiva (que ya garantiza req.userRfc existe vía
+// requireUserAuth) en las rutas de "pedir factura" — ver POST/GET
+// /api/tickets y GET /api/tickets/:id/factura.
+function requiereRfcReal(req, res, next) {
+  if (!tieneRfcReal(req.userRfc)) {
+    return res.status(403).json({
+      error: 'Agrega tu RFC desde Mi cuenta para poder pedir factura.',
+      codigo: 'RFC_REQUERIDO',
+    });
+  }
+  next();
 }
 
 // Genera un identificador sin fiscal garantizado único contra `usuarios`
@@ -2198,6 +2226,14 @@ app.get(
     }
     res.json({
       rfc: req.userRfc,
+      // Mismo criterio que GET /api/auth/me: tieneRfc=false para un
+      // identificador interno (SINFISCAL-*) — Mi Cuenta usa esto para
+      // decidir si mostrar el RFC de solo lectura o el formulario de
+      // "Agregar tu RFC" (ver PUT /api/mi-cuenta/rfc, abajo).
+      // facturacionHabilitada decide si la tarjeta "Datos fiscales"
+      // aparece siquiera (sin Facturación activa, no tiene caso).
+      tieneRfc: tieneRfcReal(req.userRfc),
+      facturacionHabilitada: await facturacionActivaEnRequest(req),
       nombre: fila.nombre || '',
       telefono: fila.telefono || '',
       email: fila.email || '',
@@ -2247,6 +2283,58 @@ app.put(
       return res.status(404).json({ error: 'No se encontró tu cuenta.' });
     }
     res.json({ ok: true, mensaje: 'Tus datos se actualizaron correctamente.' });
+  })
+);
+
+// Agregar RFC después (punto en curso — wizard de registro sin RFC): un
+// cliente que eligió "no quiero facturar por ahora" al registrarse puede
+// completar su RFC real en cualquier momento desde Mi Cuenta para
+// empezar a pedir factura. Solo permite AGREGAR un RFC a una cuenta que
+// todavía no lo tiene (identificador SINFISCAL-*) — nunca CAMBIAR un RFC
+// real ya guardado (eso es una operación distinta, con más implicaciones
+// de identidad/sesión, fuera de alcance de este punto). El RFC es
+// también la llave de la cookie de sesión (ver authUsuario.js), así que
+// cambiar la columna exige reemitir la cookie, no solo un UPDATE.
+//
+// Caveat conocido, documentado a propósito (no se resuelve aquí): tablas
+// que guardan una COPIA del rfc en el momento de un evento pasado
+// (notificaciones_cliente.rfc, reporte_items.rfc) no se actualizan
+// retroactivamente — una notificación recibida mientras la cuenta era
+// SINFISCAL-* queda con ese valor viejo para siempre. Aceptable porque,
+// con requiereRfcReal ya gateando /api/tickets (ver arriba), una cuenta
+// sin RFC real nunca pudo generar historial de tickets/facturas que
+// dependa de este valor — el único efecto práctico es notificaciones
+// históricas, no datos fiscales reales.
+app.put(
+  '/api/mi-cuenta/rfc',
+  requireUserAuth,
+  authLimiter,
+  asyncHandler(async (req, res) => {
+    const facturacionActiva = await facturacionActivaEnRequest(req);
+    if (!facturacionActiva) {
+      return res.status(400).json({ error: 'Facturación no está activa.' });
+    }
+    if (tieneRfcReal(req.userRfc)) {
+      return res.status(409).json({ error: 'Tu cuenta ya tiene un RFC registrado.' });
+    }
+    const body = req.body || {};
+    const rfc = sanitizeText(body.rfc, 13).toUpperCase();
+    if (!isValidRFCRequerido(rfc)) {
+      return res.status(400).json({ error: 'Ingresa un RFC válido.' });
+    }
+    const [existentes] = await pool.query('SELECT id FROM usuarios WHERE rfc = ?', [rfc]);
+    if (existentes.length > 0) {
+      return res.status(409).json({ error: 'Ya existe una cuenta registrada con este RFC.' });
+    }
+    const [resultado] = await pool.query(
+      'UPDATE usuarios SET rfc = ?, actualizado_en = ? WHERE rfc = ?',
+      [rfc, new Date(), req.userRfc]
+    );
+    if (resultado.affectedRows === 0) {
+      return res.status(404).json({ error: 'No se encontró tu cuenta.' });
+    }
+    establecerCookieSesion(res, rfc, req.tenant ? req.tenant.slug : null);
+    res.json({ ok: true, rfc, mensaje: 'Tu RFC se guardó correctamente.' });
   })
 );
 
@@ -2785,7 +2873,7 @@ function etiquetaMes(llave) {
   return corta.charAt(0).toUpperCase() + corta.slice(1);
 }
 
-app.post('/api/tickets', requireUserAuth, requiereFacturacionActiva, submitLimiter, (req, res) => {
+app.post('/api/tickets', requireUserAuth, requiereFacturacionActiva, requiereRfcReal, submitLimiter, (req, res) => {
   subirConTenant(uploadImagen, 'imagen', req, res, async (err) => {
     if (err) {
       if (err.code === 'LIMIT_FILE_SIZE') {
@@ -3661,6 +3749,7 @@ app.get(
   '/api/tickets',
   requireUserAuth,
   requiereFacturacionActiva,
+  requiereRfcReal,
   asyncHandler(async (req, res) => {
     const [tickets] = await pool.query(
       `SELECT id, folio, estatus, uso_cfdi, tipo_pago, comentarios, imagen_nombre_original, factura_nombre_original,
@@ -3677,6 +3766,7 @@ app.get(
   '/api/tickets/:id/factura',
   requireUserAuth,
   requiereFacturacionActiva,
+  requiereRfcReal,
   asyncHandler(async (req, res) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id)) {
