@@ -270,6 +270,10 @@
     vistaPedidos: document.getElementById('vista-pedidos'),
     vistaCrm: document.getElementById('vista-crm'),
     pedidosKanban: document.getElementById('pedidos-kanban'),
+    pedidosPapeleraGrid: document.getElementById('pedidos-papelera-grid'),
+    pedidosPapeleraVacio: document.getElementById('pedidos-papelera-vacio'),
+    btnVerPedidosActivos: document.getElementById('btn-ver-pedidos-activos'),
+    btnVerPedidosPapelera: document.getElementById('btn-ver-pedidos-papelera'),
     pedidosCount: document.getElementById('pedidos-count'),
     pedidosError: document.getElementById('pedidos-error'),
     btnRefreshPedidos: document.getElementById('btn-refresh-pedidos'),
@@ -279,8 +283,6 @@
     btnPedidoNuevoCancelar: document.getElementById('btn-pedido-nuevo-cancelar'),
     btnPedidoNuevoGuardar: document.getElementById('btn-pedido-nuevo-guardar'),
     btnPedidoNuevoGuardarLabel: document.getElementById('btn-pedido-nuevo-guardar-label'),
-    pedidoNuevoConcepto: document.getElementById('pedido-nuevo-concepto'),
-    pedidoNuevoCantidad: document.getElementById('pedido-nuevo-cantidad'),
     pedidoNuevoDescuento: document.getElementById('pedido-nuevo-descuento'),
     pedidoNuevoProveedor: document.getElementById('pedido-nuevo-proveedor'),
     pedidoNuevoFechaEstimada: document.getElementById('pedido-nuevo-fecha-estimada'),
@@ -289,17 +291,17 @@
     pedidoNuevoEmail: document.getElementById('pedido-nuevo-email'),
     pedidoNuevoEmailSugerencias: document.getElementById('pedido-nuevo-email-sugerencias'),
     pedidoNuevoErrorGeneral: document.getElementById('pedido-nuevo-error-general'),
-    pedidoNuevoProductoWrap: document.getElementById('pedido-nuevo-producto-wrap'),
+    pedidoNuevoProductoBuscarWrap: document.getElementById('pedido-nuevo-producto-buscar-wrap'),
     pedidoNuevoProductoBuscar: document.getElementById('pedido-nuevo-producto-buscar'),
     pedidoNuevoProductoSugerencias: document.getElementById('pedido-nuevo-producto-sugerencias'),
-    pedidoNuevoProductoSeleccionado: document.getElementById('pedido-nuevo-producto-seleccionado'),
-    pedidoNuevoProductoSeleccionadoNombre: document.getElementById('pedido-nuevo-producto-seleccionado-nombre'),
-    pedidoNuevoProductoSeleccionadoDetalle: document.getElementById('pedido-nuevo-producto-seleccionado-detalle'),
     pedidoNuevoProductoSinResultados: document.getElementById('pedido-nuevo-producto-sin-resultados'),
-    pedidoNuevoProductoUnidades: document.getElementById('pedido-nuevo-producto-unidades'),
-    btnPedidoNuevoCantidadMenos: document.getElementById('btn-pedido-nuevo-cantidad-menos'),
-    btnPedidoNuevoCantidadMas: document.getElementById('btn-pedido-nuevo-cantidad-mas'),
-    btnPedidoNuevoProductoQuitar: document.getElementById('btn-pedido-nuevo-producto-quitar'),
+    pedidoNuevoProductosTotal: document.getElementById('pedido-nuevo-productos-total'),
+    pedidoNuevoProductosConteo: document.getElementById('pedido-nuevo-productos-conteo'),
+    pedidoNuevoProductosLista: document.getElementById('pedido-nuevo-productos-lista'),
+    pedidoNuevoLineaDescripcion: document.getElementById('pedido-nuevo-linea-descripcion'),
+    pedidoNuevoLineaCantidad: document.getElementById('pedido-nuevo-linea-cantidad'),
+    pedidoNuevoLineaPrecio: document.getElementById('pedido-nuevo-linea-precio'),
+    btnPedidoNuevoLineaAgregar: document.getElementById('btn-pedido-nuevo-linea-agregar'),
     pedidoNuevoTipoCotizacion: document.getElementById('pedido-nuevo-tipo-cotizacion'),
     pedidoNuevoTipoPedido: document.getElementById('pedido-nuevo-tipo-pedido'),
     pedidoNuevoTipoHint: document.getElementById('pedido-nuevo-tipo-hint'),
@@ -22558,6 +22560,7 @@
   let pedidosCache = [];
   let pedidoOrigenEntrega = null; // pedido en curso de convertirse en venta
   let pedidoEnTurno = null; // pedido objetivo de un modal de acción (cancelar/detalle)
+  let pedidosVistaPapelera = false; // punto en curso: Activos | Papelera, igual que Gastos
 
   const PEDIDOS_COLUMNAS = [
     { id: 'pedido', label: 'Pedido' },
@@ -22588,7 +22591,8 @@
     if (!authHeader) return;
     els.pedidosError.textContent = '';
     try {
-      const res = await fetchConReintentoSilencioso(`${API_BASE}/admin/pedidos`, { headers: { Authorization: authHeader } });
+      const url = `${API_BASE}/admin/pedidos${pedidosVistaPapelera ? '?papelera=true' : ''}`;
+      const res = await fetchConReintentoSilencioso(url, { headers: { Authorization: authHeader } });
       if (res.status === 401) { clearSession(); showLogin(); return; }
       if (!res.ok) {
         Esqueleto.aplicarErrorEstadoVacio(els.pedidosError, {
@@ -22614,9 +22618,54 @@
     }
   }
 
+  // Tarjeta compacta de la papelera — mismas clases que la del tablero
+  // (consistencia visual) pero con "Restaurar" en vez de kebab/papelera;
+  // click en el cuerpo también restaura (sin "Ver detalle" aquí, el
+  // pedido ya está cerrado y la info relevante cabe en la tarjeta misma).
+  function construirTarjetaPedidoPapelera(pedido) {
+    const clienteTxt = pedido.nombre_cliente_manual || pedido.email || 'Sin datos de cliente';
+    const esPedidoTipo = pedido.tipo === 'pedido';
+    const card = document.createElement('div');
+    card.className = 'pedidos-card';
+    card.innerHTML = `
+      <span class="pedidos-card-tipo ${esPedidoTipo ? 'es-pedido' : 'es-cotizacion'}">${esPedidoTipo ? 'Pedido' : 'Cotización'}</span>
+      <div class="pedidos-card-top">
+        <span class="pedidos-card-folio">${escapeHtml(pedido.numero_pedido)}</span>
+        <button type="button" class="btn-icono-accion" data-tooltip="Restaurar" aria-label="Restaurar ${escapeHtml(pedido.numero_pedido)}">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7" stroke-width="2" stroke-linecap="round"/><path d="M3 4v5h5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+      <div class="pedidos-card-cliente">${escapeHtml(clienteTxt)}</div>
+      <div class="pedidos-card-concepto">${escapeHtml(pedido.concepto)}</div>
+      <div class="pedidos-card-meta"><span class="pedidos-card-total">$${formatearMoneda(pedido.cantidad)}</span></div>
+      <div class="pedidos-card-pie ${pedido.estado === 'cancelado' ? 'is-cancelado' : 'is-entregado'}">${pedido.estado === 'cancelado' ? (pedido.motivo_cancelacion ? escapeHtml(pedido.motivo_cancelacion) : 'Sin motivo capturado') : `Venta #${pedido.convertido_a_orden_id}`}</div>
+    `;
+    card.querySelector('.btn-icono-accion').addEventListener('click', (e) => {
+      e.stopPropagation();
+      restaurarPedido(pedido.id);
+    });
+    return card;
+  }
+
+  function renderPedidosPapelera() {
+    els.pedidosKanban.hidden = true;
+    const vacio = pedidosCache.length === 0;
+    els.pedidosPapeleraGrid.hidden = vacio;
+    els.pedidosPapeleraVacio.hidden = !vacio;
+    els.pedidosPapeleraGrid.innerHTML = '';
+    pedidosCache.forEach((p) => els.pedidosPapeleraGrid.appendChild(construirTarjetaPedidoPapelera(p)));
+  }
+
   function renderPedidos() {
     if (!els.pedidosKanban) return;
     els.pedidosCount.textContent = `${pedidosCache.length} pedido${pedidosCache.length === 1 ? '' : 's'}`;
+    if (pedidosVistaPapelera) {
+      renderPedidosPapelera();
+      return;
+    }
+    els.pedidosKanban.hidden = false;
+    els.pedidosPapeleraGrid.hidden = true;
+    els.pedidosPapeleraVacio.hidden = true;
     els.pedidosKanban.innerHTML = '';
     PEDIDOS_COLUMNAS.forEach((col) => {
       const items = pedidosCache.filter((p) => p.estado === col.id);
@@ -23268,6 +23317,15 @@
         ? `<div class="pedidos-card-pie is-cancelado">${pedido.motivo_cancelacion ? escapeHtml(pedido.motivo_cancelacion) : 'Sin motivo capturado'}</div>`
         : `<select class="pedidos-card-mover" aria-label="Mover ${escapeHtml(pedido.numero_pedido)} a otra etapa">${moveOptions}</select>`;
     const esPedido = pedido.tipo === 'pedido';
+    // Punto en curso (card elegida por el usuario, propuesta "02"): una
+    // vez cerrado (entregado/cancelado) el kebab pierde sentido — ya solo
+    // tenía "Ver detalle" (el clic en la tarjeta ya hace lo mismo) — se
+    // reemplaza por el ícono de papelera directo, mismo patrón
+    // `.btn-icono-accion-peligro` que el resto del sitio.
+    const esCerrado = colId === 'entregado' || colId === 'cancelado';
+    const accionCardHtml = esCerrado
+      ? `<button type="button" class="btn-icono-accion btn-icono-accion-peligro" data-tooltip="Eliminar" aria-label="Eliminar ${escapeHtml(pedido.numero_pedido)}">${ICONO_PAPELERA}</button>`
+      : `<button type="button" class="btn-icono-accion" data-tooltip="Más acciones" aria-label="Más acciones para ${escapeHtml(pedido.numero_pedido)}">${ICONO_KEBAB}</button>`;
     if (esLateral) {
       card.draggable = true;
       card.addEventListener('dragstart', (e) => {
@@ -23282,7 +23340,7 @@
       <span class="pedidos-card-tipo ${esPedido ? 'es-pedido' : 'es-cotizacion'}">${esPedido ? 'Pedido' : 'Cotización'}</span>
       <div class="pedidos-card-top">
         <span class="pedidos-card-folio">${escapeHtml(pedido.numero_pedido)}</span>
-        <button type="button" class="btn-icono-accion" data-tooltip="Más acciones" aria-label="Más acciones para ${escapeHtml(pedido.numero_pedido)}">${ICONO_KEBAB}</button>
+        ${accionCardHtml}
       </div>
       <div class="pedidos-card-cliente">${escapeHtml(clienteTxt)}</div>
       <div class="pedidos-card-concepto">${escapeHtml(pedido.concepto)}</div>
@@ -23295,7 +23353,8 @@
 
     card.querySelector('.btn-icono-accion').addEventListener('click', (e) => {
       e.stopPropagation();
-      abrirMenuAccionesPedido(e.currentTarget, pedido);
+      if (esCerrado) confirmarEliminarPedido(pedido);
+      else abrirMenuAccionesPedido(e.currentTarget, pedido);
     });
     card.addEventListener('click', (e) => {
       if (e.target.closest('.btn-icono-accion') || e.target.closest('select')) return;
@@ -23361,10 +23420,9 @@
 
   // ---------- Nuevo pedido ----------
   // Mismo criterio que Ventas (ver aplicarVisibilidadInventarioEnVentas):
-  // si Inventarios está activo para este tenant, el pedido se cotiza
-  // tomando el producto/servicio real del catálogo; si no, es alta
-  // manual directa de concepto+monto — nunca ambos caminos a la vez.
-  let pedidoNuevoProductoSeleccionado = null;
+  // si Inventarios está activo para este tenant, el buscador de catálogo
+  // se muestra para armar líneas reales; si no, cada línea es 100%
+  // manual (descripción+cantidad+precio) — nunca ambos caminos a la vez.
   let pedidoNuevoBusquedaTimeout = null;
   // Punto 508, rediseño "panel dividido" (propuesta visual, concepto 1,
   // elegido por el usuario): clasificación explícita del registro — el
@@ -23374,7 +23432,7 @@
 
   function aplicarVisibilidadProductoPedido() {
     const activo = inventarioActivoGlobalmente && planPermite('inventariosHabilitado');
-    els.pedidoNuevoProductoWrap.hidden = !activo;
+    els.pedidoNuevoProductoBuscarWrap.hidden = !activo;
   }
 
   function aplicarTipoPedido(tipo) {
@@ -23505,58 +23563,71 @@
     renderSugerenciasClientePedido(els.pedidoNuevoEmailSugerencias, clientesPedidoFiltrados(els.pedidoNuevoEmail.value));
   });
 
+  // ---------- Multi-producto (punto en curso): lista de líneas en
+  // captura, suma SIEMPRE calculada — nunca tecleada. Mismo criterio que
+  // Registrar venta, funciona igual con o sin inventario activo. ----------
+  let pedidoNuevoProductos = []; // [{ producto_id, descripcion, cantidad, precio_unitario }]
+  let pedidoNuevoLineaProductoId = null; // producto del catálogo elegido para la línea EN CAPTURA — se limpia al agregarla a la lista
+
+  function renderProductosPedidoLista() {
+    const total = pedidoNuevoProductos.reduce((acc, p) => acc + p.cantidad * p.precio_unitario, 0);
+    els.pedidoNuevoProductosTotal.textContent = `$${formatearMoneda(Math.round(total * 100) / 100)}`;
+    els.pedidoNuevoProductosConteo.textContent = `${pedidoNuevoProductos.length} producto${pedidoNuevoProductos.length === 1 ? '' : 's'}`;
+    els.pedidoNuevoProductosLista.innerHTML = pedidoNuevoProductos
+      .map((p, i) => `
+        <div class="pedido-producto-linea">
+          <div class="pedido-producto-linea-info">
+            <strong>${escapeHtml(p.descripcion)}</strong>
+            <span>${formatearMoneda(p.cantidad).replace(/\.00$/, '')} × $${formatearMoneda(p.precio_unitario)}</span>
+          </div>
+          <span class="pedido-producto-linea-subtotal">$${formatearMoneda(Math.round(p.cantidad * p.precio_unitario * 100) / 100)}</span>
+          <button type="button" class="btn-icon" data-i="${i}" aria-label="Quitar ${escapeHtmlAttr(p.descripcion)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+        </div>`)
+      .join('');
+    els.pedidoNuevoProductosLista.querySelectorAll('button[data-i]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        pedidoNuevoProductos.splice(Number(btn.dataset.i), 1);
+        renderProductosPedidoLista();
+      });
+    });
+  }
+
   function seleccionarProductoPedido(producto) {
-    pedidoNuevoProductoSeleccionado = producto;
+    pedidoNuevoLineaProductoId = producto.id;
     renderSugerenciasProductoPedido([], false);
     els.pedidoNuevoProductoBuscar.value = '';
-    document.getElementById('pedido-nuevo-producto-buscar-wrap').hidden = true;
-    els.pedidoNuevoProductoSeleccionado.hidden = false;
-    els.pedidoNuevoProductoSeleccionadoNombre.textContent = producto.nombre;
-    els.pedidoNuevoProductoSeleccionadoDetalle.textContent = `${producto.sku}${producto.precio !== null ? ' · $' + formatearMoneda(producto.precio) + ' c/u' : ' · sin precio en catálogo'}`;
-    if (!els.pedidoNuevoProductoUnidades.value || obtenerValorNumerico(els.pedidoNuevoProductoUnidades) < 1) {
-      els.pedidoNuevoProductoUnidades.value = '1';
+    els.pedidoNuevoLineaDescripcion.value = producto.nombre;
+    if (producto.precio !== null && producto.precio !== undefined) {
+      els.pedidoNuevoLineaPrecio.value = String(producto.precio);
     }
-    els.pedidoNuevoConcepto.value = producto.nombre;
-    actualizarCantidadDesdeProductoPedido();
+    els.pedidoNuevoLineaCantidad.focus();
   }
 
-  function actualizarCantidadDesdeProductoPedido() {
-    if (!pedidoNuevoProductoSeleccionado) return;
-    const unidades = obtenerValorNumerico(els.pedidoNuevoProductoUnidades) || 0;
-    const precio = Number(pedidoNuevoProductoSeleccionado.precio) || 0;
-    if (unidades > 0 && precio > 0) {
-      els.pedidoNuevoCantidad.value = String(Math.round(unidades * precio * 100) / 100);
-    }
+  function agregarLineaPedido() {
+    setFieldError('pedido-nuevo-productos', '');
+    const descripcion = els.pedidoNuevoLineaDescripcion.value.trim();
+    const cantidad = obtenerValorNumerico(els.pedidoNuevoLineaCantidad);
+    const precio = obtenerValorNumerico(els.pedidoNuevoLineaPrecio);
+    if (!descripcion) { setFieldError('pedido-nuevo-productos', 'Captura una descripción para el producto.'); return; }
+    if (!Number.isFinite(cantidad) || cantidad <= 0) { setFieldError('pedido-nuevo-productos', 'La cantidad debe ser un número mayor a cero.'); return; }
+    if (!Number.isFinite(precio) || precio < 0) { setFieldError('pedido-nuevo-productos', 'Captura un precio unitario válido.'); return; }
+    pedidoNuevoProductos.push({ producto_id: pedidoNuevoLineaProductoId, descripcion, cantidad, precio_unitario: precio });
+    pedidoNuevoLineaProductoId = null;
+    els.pedidoNuevoLineaDescripcion.value = '';
+    els.pedidoNuevoLineaCantidad.value = '1';
+    els.pedidoNuevoLineaPrecio.value = '';
+    renderProductosPedidoLista();
+    els.pedidoNuevoLineaDescripcion.focus();
   }
-  els.pedidoNuevoProductoUnidades.addEventListener('input', actualizarCantidadDesdeProductoPedido);
-
-  // Stepper +/- de Cantidad (pedido explícito del usuario, "menos
-  // clics") — nunca un <input type="number"> nativo (gotcha ya
-  // documentado: sanea valores intermedios inválidos sin tecleo real).
-  function ajustarCantidadPedido(delta) {
-    const actual = Math.max(1, obtenerValorNumerico(els.pedidoNuevoProductoUnidades) || 1);
-    els.pedidoNuevoProductoUnidades.value = String(Math.max(1, actual + delta));
-    actualizarCantidadDesdeProductoPedido();
-  }
-  els.btnPedidoNuevoCantidadMenos.addEventListener('click', () => ajustarCantidadPedido(-1));
-  els.btnPedidoNuevoCantidadMas.addEventListener('click', () => ajustarCantidadPedido(1));
-  els.pedidoNuevoProductoUnidades.addEventListener('blur', () => {
-    if (!els.pedidoNuevoProductoUnidades.value || obtenerValorNumerico(els.pedidoNuevoProductoUnidades) < 1) {
-      els.pedidoNuevoProductoUnidades.value = '1';
-    }
-  });
-
-  function quitarProductoPedido() {
-    pedidoNuevoProductoSeleccionado = null;
-    document.getElementById('pedido-nuevo-producto-buscar-wrap').hidden = false;
-    els.pedidoNuevoProductoSeleccionado.hidden = true;
-    renderSugerenciasProductoPedido([], false);
-  }
-  els.btnPedidoNuevoProductoQuitar.addEventListener('click', quitarProductoPedido);
+  els.btnPedidoNuevoLineaAgregar.addEventListener('click', agregarLineaPedido);
 
   function abrirNuevoPedidoModal() {
-    els.pedidoNuevoConcepto.value = '';
-    els.pedidoNuevoCantidad.value = '';
+    pedidoNuevoProductos = [];
+    pedidoNuevoLineaProductoId = null;
+    els.pedidoNuevoLineaDescripcion.value = '';
+    els.pedidoNuevoLineaCantidad.value = '1';
+    els.pedidoNuevoLineaPrecio.value = '';
+    renderProductosPedidoLista();
     els.pedidoNuevoDescuento.value = '';
     els.pedidoNuevoProveedor.value = '';
     els.pedidoNuevoFechaEstimada.value = '';
@@ -23568,14 +23639,13 @@
     // el modal abre de inmediato, el buscador se llena solo en cuanto
     // responde — nunca se espera a que cargue para dejar escribir.
     cargarCorreosRegistrados();
-    els.pedidoNuevoProductoUnidades.value = '1';
     els.pedidoNuevoErrorGeneral.textContent = '';
-    ['concepto', 'cantidad', 'descuento', 'email'].forEach((c) => setFieldError(`pedido-nuevo-${c}`, ''));
+    setFieldError('pedido-nuevo-productos', '');
+    ['descuento', 'email'].forEach((c) => setFieldError(`pedido-nuevo-${c}`, ''));
     aplicarTipoPedido('cotizacion');
-    quitarProductoPedido();
     aplicarVisibilidadProductoPedido();
     els.pedidoNuevoModalOverlay.hidden = false;
-    els.pedidoNuevoConcepto.focus();
+    els.pedidoNuevoLineaDescripcion.focus();
   }
   function cerrarNuevoPedidoModal() {
     els.pedidoNuevoModalOverlay.hidden = true;
@@ -23588,31 +23658,90 @@
   });
   els.btnRefreshPedidos.addEventListener('click', cargarPedidos);
 
+  // ---------- Activos / Papelera (punto en curso) ----------
+  function cambiarVistaPedidos(nuevaVista) {
+    const esPapelera = nuevaVista === 'papelera';
+    if (pedidosVistaPapelera === esPapelera) return;
+    pedidosVistaPapelera = esPapelera;
+    els.btnVerPedidosActivos.classList.toggle('is-active', !esPapelera);
+    els.btnVerPedidosActivos.setAttribute('aria-selected', String(!esPapelera));
+    els.btnVerPedidosPapelera.classList.toggle('is-active', esPapelera);
+    els.btnVerPedidosPapelera.classList.toggle('is-danger-context', esPapelera);
+    els.btnVerPedidosPapelera.setAttribute('aria-selected', String(esPapelera));
+    els.btnNuevoPedido.hidden = esPapelera;
+    cargarPedidos();
+  }
+  els.btnVerPedidosActivos.addEventListener('click', () => cambiarVistaPedidos('activos'));
+  els.btnVerPedidosPapelera.addEventListener('click', () => cambiarVistaPedidos('papelera'));
+
+  // ---------- Eliminar / Restaurar pedido (punto en curso) ----------
+  // Solo alcanzable desde una tarjeta ya CERRADA (entregado/cancelado,
+  // ver construirTarjetaPedido) — el backend lo vuelve a validar igual.
+  function confirmarEliminarPedido(pedido) {
+    abrirConfirmacion({
+      titulo: 'Eliminar pedido',
+      mensaje: `${pedido.numero_pedido} se moverá a la papelera. Podrás restaurarlo después si lo necesitas.`,
+      textoBoton: 'Eliminar',
+      onConfirmar: async () => {
+        const authHeader = getAuthHeader();
+        if (!authHeader) { showLogin(); return; }
+        try {
+          const res = await fetch(`${API_BASE}/admin/pedidos/${pedido.id}`, {
+            method: 'DELETE',
+            headers: { Authorization: authHeader },
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) { showToast(data.error || 'No se pudo eliminar el pedido.', 'error'); return; }
+          showToast(data.mensaje || 'Pedido movido a la papelera.');
+          cargarPedidos();
+        } catch (_) {
+          showToast('No se pudo conectar con el servidor.', 'error');
+        }
+      },
+    });
+  }
+
+  async function restaurarPedido(id) {
+    const authHeader = getAuthHeader();
+    if (!authHeader) { showLogin(); return; }
+    try {
+      const res = await fetch(`${API_BASE}/admin/pedidos/${id}/restaurar`, {
+        method: 'POST',
+        headers: { Authorization: authHeader },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { showToast(data.error || 'No se pudo restaurar el pedido.', 'error'); return; }
+      showToast(data.mensaje || 'Pedido restaurado.');
+      cargarPedidos();
+    } catch (_) {
+      showToast('No se pudo conectar con el servidor.', 'error');
+    }
+  }
+
   els.btnPedidoNuevoGuardar.addEventListener('click', async () => {
     const authHeader = getAuthHeader();
     if (!authHeader) { showLogin(); return; }
     els.pedidoNuevoErrorGeneral.textContent = '';
-    ['concepto', 'cantidad', 'descuento', 'email'].forEach((c) => setFieldError(`pedido-nuevo-${c}`, ''));
+    setFieldError('pedido-nuevo-productos', '');
+    ['descuento', 'email'].forEach((c) => setFieldError(`pedido-nuevo-${c}`, ''));
 
-    const concepto = els.pedidoNuevoConcepto.value.trim();
-    const cantidad = obtenerValorNumerico(els.pedidoNuevoCantidad);
-    const unidades = obtenerValorNumerico(els.pedidoNuevoProductoUnidades);
-    let valido = true;
-    if (!concepto) { setFieldError('pedido-nuevo-concepto', 'El concepto es obligatorio.'); valido = false; }
-    if (!Number.isFinite(cantidad) || cantidad <= 0) { setFieldError('pedido-nuevo-cantidad', 'Captura un monto mayor a cero.'); valido = false; }
-    if (!Number.isFinite(unidades) || unidades < 1) { els.pedidoNuevoProductoUnidades.value = '1'; }
-    if (!valido) return;
+    if (pedidoNuevoProductos.length === 0) {
+      setFieldError('pedido-nuevo-productos', 'Agrega al menos un producto.');
+      return;
+    }
 
     const descuentoTexto = els.pedidoNuevoDescuento.value.trim();
     const payload = {
       tipo: pedidoNuevoTipo,
-      concepto,
-      cantidad,
+      productos: pedidoNuevoProductos.map((p) => ({
+        producto_id: p.producto_id,
+        descripcion: p.descripcion,
+        cantidad: p.cantidad,
+        precio_unitario: p.precio_unitario,
+      })),
       descuento_porcentaje: descuentoTexto ? Number(descuentoTexto) : null,
       nombre_cliente_manual: els.pedidoNuevoNombre.value.trim() || null,
       email: els.pedidoNuevoEmail.value.trim() || null,
-      producto_id: pedidoNuevoProductoSeleccionado ? pedidoNuevoProductoSeleccionado.id : null,
-      producto_cantidad: Math.max(1, obtenerValorNumerico(els.pedidoNuevoProductoUnidades) || 1),
       proveedor_pedido: els.pedidoNuevoProveedor.value.trim() || null,
       fecha_estimada_llegada: els.pedidoNuevoFechaEstimada.value || null,
     };
@@ -23632,7 +23761,7 @@
         return;
       }
       cerrarNuevoPedidoModal();
-      showToast(`${data.numero_pedido} — ${data.tipo === 'pedido' ? 'pedido' : 'cotización'} creado${data.tipo === 'pedido' ? '' : 'a'}.`);
+      showToast(`${data.numero_pedido} — ${data.tipo === 'pedido' ? 'pedido creado' : 'cotización creada'}.`);
       cargarPedidos();
       // Primeros pasos (Segmento 5, punto 508): "Prueba el kanban de
       // Pedidos" — mismo patrón ya usado para venta/gasto/usuario.

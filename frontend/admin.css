@@ -11053,6 +11053,59 @@ tr.unm-row-proy { background: var(--color-warn-soft); }
   .pedido-nuevo-row3 { grid-template-columns: 1fr 1fr; }
   .pedido-nuevo-row3 .field:first-child { grid-column: 1 / -1; max-width: 170px; }
 }
+.pedido-nuevo-descuento-field { max-width: 170px; }
+
+/* Multi-producto de Pedidos (punto en curso) — mismo lenguaje visual que
+   el resto del sitio (tarjetas .field, tokens --color-*), sin reinventar
+   un sistema nuevo. Resumen arriba (total grande + conteo), lista de
+   líneas ya agregadas, captura de la siguiente línea debajo. */
+.pedido-productos-resumen {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.pedido-productos-resumen-total { font-size: 20px; font-weight: 800; color: var(--color-ink); }
+.pedido-productos-resumen-conteo { font-size: 12.5px; color: var(--color-ink-soft); }
+.pedido-productos-lista { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.pedido-producto-linea {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+}
+.pedido-producto-linea-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.pedido-producto-linea-info strong { font-size: 13.5px; color: var(--color-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pedido-producto-linea-info span { font-size: 12px; color: var(--color-ink-soft); }
+.pedido-producto-linea-subtotal { font-size: 13.5px; font-weight: 700; color: var(--color-ink); white-space: nowrap; }
+.pedido-productos-linea-captura {
+  display: grid;
+  grid-template-columns: 1fr 90px 120px auto;
+  gap: 8px;
+  align-items: start;
+}
+@media (max-width: 560px) {
+  .pedido-productos-linea-captura { grid-template-columns: 1fr 1fr; }
+  .pedido-productos-linea-captura #btn-pedido-nuevo-linea-agregar { grid-column: 1 / -1; }
+}
+
+/* Papelera de Pedidos (punto en curso) — grid de tarjetas sueltas (sin
+   columnas de kanban, ya están todas cerradas), mismo componente
+   .pedidos-card que el tablero para no duplicar estilos. */
+.pedidos-papelera-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+}
+.pedidos-papelera-vacio {
+  text-align: center;
+  color: var(--color-ink-soft);
+  font-size: 13.5px;
+  padding: 48px 16px;
+}
 
 /* Tipo de registro: Pedido/Cotización — segmentado con ícono + 2 líneas
    de texto, mismo criterio visual que el resto del sitio (SVG feather,

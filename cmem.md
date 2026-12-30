@@ -2306,8 +2306,120 @@ que detectó la degradación en su siguiente poll) → desactivar sin
 confirmación → 200 real de vuelta. Mecanismo manual viejo probado aparte,
 sigue funcionando independiente (ambas vías conviven).
 
-**Pendiente**: numerar en PROJECT_STATE.md — otra sesión concurrente
-está escribiendo ahí mismo ahora (backend/server.js, db.js, admin.html,
-CLAUDE.md/AGENTS.md, cambios grandes). Commiteados solo los archivos
-propios de este feature. No desplegado a producción (ni VULTR/docker-stack.yml
+**Pendiente** (superado, ver entrada de abajo): numerar en
+PROJECT_STATE.md — otra sesión concurrente está escribiendo ahí mismo
+ahora (backend/server.js, db.js, admin.html, CLAUDE.md/AGENTS.md,
+cambios grandes). Commiteados solo los archivos propios de este feature
+(`9efc44c`). No desplegado a producción (ni VULTR/docker-stack.yml
 tocado) — solo local, como se pidió explícitamente.
+
+## 2026-12-30 (misma mañana) — Kerberos: modo mantenimiento desplegado a producción
+
+Tras el commit `9efc44c` (versión local con `depends_on:
+kerberos: service_started` en `frontend`), el usuario pidió desplegar a
+producción — pero `depends_on` **no existe en Docker Swarm** (el stack
+real corre en Swarm, no Compose puro), así que ese fix era inválido para
+producción tal cual. Rediseño antes de desplegar: patrón
+entrypoint+`su-exec` (Alpine), 100% independiente del orden de arranque.
+
+**Rediseño** (`kerberos/Dockerfile` + `kerberos/docker-entrypoint.sh`
+nuevo): el contenedor ya NO fija `USER appuser` estático — arranca como
+root SOLO para `mkdir -p /mantenimiento-gate && chown appuser:appgroup
+/mantenimiento-gate` en cada boot (determinista sin importar qué
+servicio puebla el volumen compartido primero), y ahí mismo suelta
+privilegios con `exec su-exec appuser "$@"` antes de `node server.js`.
+Verificado real en Docker local arrancando `frontend` ANTES que
+`kerberos` a propósito (peor caso) — escritura sigue funcionando,
+`ps aux` confirma `appuser` como PID 1, no root. `depends_on` se quitó
+de `docker-compose.yml` (ya no hace falta).
+
+**Despliegue real a Vultr** (instrucción explícita del usuario: **sin
+commit ni push, hay otra sesión trabajando en el mismo working tree** —
+`PROJECT_STATE.md`/`AGENTS.md`/`CLAUDE.md`/`backend/db.js`/
+`backend/server.js`/`admin.js`/`admin.html`/`admin.css` seguían
+modificados sin commitear por esa otra sesión durante todo este
+despliegue):
+- Backup real de `mysql-primary` y `mysql-control` antes de tocar nada.
+- `git archive HEAD` solo trae código YA COMMITEADO — el rediseño
+  entrypoint/su-exec (`kerberos/Dockerfile` modificado,
+  `kerberos/docker-entrypoint.sh` nuevo) nunca se commiteó por la
+  restricción de arriba, así que **no viajó en el archive**. Detectado
+  con `md5sum` real contra el working tree local (no contra `git show
+  HEAD`, que habría mentido — el archivo nunca estuvo en ningún commit).
+  Fix: `scp` directo de esos 2 archivos al servidor, por encima de lo ya
+  extraído del archive — único caso de este proyecto donde se sube
+  código sin pasar por `git archive`, justificado por la restricción
+  explícita de no commitear mientras la otra sesión trabaja.
+- `VULTR/docker-stack.yml` (gitignored, nunca viaja por `git archive`,
+  siempre por `scp` directo): volumen `mantenimiento-gate` montado en
+  `kerberos` (bind mount real, `/opt/clarvo/mantenimiento-gate`, mismo
+  patrón que datos efímeros — no es block storage como
+  mysql/garage) y en `frontend` (`:ro`, solo lectura del flag).
+- `docker service update --force` de `clarvo_kerberos`/`clarvo_frontend`
+  falló primero con `"invalid mount config for type "bind": bind source
+  path does not exist: /opt/clarvo/mantenimiento-gate"` — a diferencia
+  de Compose, **Swarm no autocrea el directorio origen de un bind
+  mount**. Fix: `mkdir -p /opt/clarvo/mantenimiento-gate` en el host,
+  reintento exitoso en ambos servicios.
+- Verificación real end-to-end en producción: activar vía API real
+  (Basic Auth con `ADMIN_USERS` real) → `clarvo.mx` responde 503 real
+  por unos segundos → desactivar → 200 real de vuelta. Confirmado
+  `appuser` como proceso real dentro del contenedor de Kerberos en
+  producción (no root), mismo resultado que en local.
+
+**Smoke-test obligatorio** (`VULTR/smoke-test-onboarding.js --borrar`,
+Stripe en modo prueba + reCAPTCHA con llaves públicas de prueba de
+Google, como manda el protocolo antes de cualquier deploy que toque
+`frontend`): primera corrida falló con `page.waitForURL` timeout de 45s
+tras el reCAPTCHA. Diagnóstico con Chrome DevTools MCP real contra
+`clarvo.mx`: apareció un modal intermedio nuevo ("Activar CLARVO
+<plan>" / "UN MOMENTO — Estamos afinando los últimos detalles de pago…")
+insertado en el flujo de CTA de precios — **ajeno a este cambio** (nunca
+se tocó `clarvo-Site` en este punto; el script YA tenía manejo para ese
+texto exacto desde el punto 489, `altaReal()` líneas 105-124, pensado
+para el gate de mantenimiento de onboarding). Clic manual en
+"Continuar" confirmó que el wizard real sigue funcionando perfecto
+detrás de ese modal ("PASO 1 DE 6 — Confirma tu plan"). La causa real
+del timeout de la primera corrida no quedó 100% aislada (ruido
+simultáneo en logs de `control`: un `ECONNRESET` verificando el webhook
+de Stripe, posiblemente transitorio) — **segunda corrida, inmediata,
+pasó limpia de punta a punta**: alta real vía webhook únicamente
+(`smoke-test-1798649962302`), baja + eliminación definitiva exitosas.
+Deploy confirmado bueno según el criterio del protocolo (si el
+smoke-test falla una vez pero la repetición pasa limpia sin ningún
+cambio de código de por medio, se documenta como transitorio, nunca se
+re-despliega a ciegas sin entender la causa — aquí la causa más probable
+es ruido de red puntual contra la API de Stripe, no un defecto real).
+
+**Reversión post-smoke-test** (Stripe/reCAPTCHA vuelven a modo real,
+regla ya establecida del proyecto):
+- `PUT /api/control/ajustes/stripe-modo {modo:"produccion"}` vía la API
+  real de `/control` (Basic Auth `ADMIN_USERS`) — confirmado
+  `llaveActivaUltimos4` cambió de el indicador de prueba al de
+  producción.
+- `RECAPTCHA_SECRET_KEY` (`/opt/clarvo/.env`) y
+  `PUBLIC_RECAPTCHA_SITE_KEY` (`/opt/clarvo-site/.env`) vueltos a las
+  llaves reales de Google ya registradas para `clarvo.mx` (punto 494).
+  `clarvo-site-web` reconstruido vía `actualizar.sh` propio de ese
+  stack (rebuild + recreate, nunca toca su `.env`) — confirmado con
+  grep real sobre el bundle servido (`_astro/publicEnv.*.js`) que la
+  llave pública real quedó horneada. Stack principal redesplegado
+  (`docker stack deploy` con el `.env` exportado) para que `control`
+  tome `RECAPTCHA_SECRET_KEY` real vía interpolación — confirmado con
+  `printenv` real dentro del contenedor.
+- Limpieza de huérfanos (`/opt/clarvo/scripts/limpieza-docker.sh`):
+  limpio, sin nada que recoger.
+- Estado final: los 8 servicios de `clarvo_*` en su réplica esperada,
+  `/api/health` y `/login` responden 200 reales.
+
+**Pendiente real para la próxima sesión que tenga el working tree
+libre** (no se hizo aquí por la restricción explícita de no
+commitear/pushear mientras la otra sesión trabaja): commitear
+`kerberos/Dockerfile` (rediseño entrypoint/su-exec),
+`kerberos/docker-entrypoint.sh` (nuevo) y `docker-compose.yml` (quita
+`depends_on`, agrega volumen `mantenimiento_gate` en ambos servicios) —
+y entonces sí numerar este punto en `PROJECT_STATE.md`/`AGENTS.md` como
+corresponde (sugerido: inmediatamente después de los puntos 560-564 que
+la otra sesión esté cerrando). `VULTR/docker-stack.yml` nunca se
+commitea (gitignored por diseño), ya refleja el estado real de
+producción.

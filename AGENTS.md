@@ -105,6 +105,17 @@ solo la frase en español de la UI.
 
 ## Reglas persistentes de coordinación
 
+- **Piso de pruebas aritméticas/contables por giro** (decisión explícita
+  del usuario, 30 dic 2026): cualquier cambio que toque una suma de
+  línea, subtotal, total, corte de caja, balance, promedio, proyección,
+  IVA, descuento o utilidad debe traer pruebas de regresión y
+  consistencia contra **los 9 giros de negocio soportados**
+  (`MODOS_VENTA_VALIDOS_ADMIN`: `producto`, `servicio`, `farmacia`,
+  `abarrotes`, `eventos`, `salon`, `bebidas`, `refaccionaria`,
+  `materiaprima`), no solo el giro donde se originó el requerimiento —
+  precedente: el bug de coma de miles se corrigió 3 veces (puntos
+  552/555/556) por no grepear los 9 giros desde el principio. Ver
+  CLAUDE.md para el detalle completo.
 - **Playwright para pruebas funcionales y propuestas visuales** (decisión
   del usuario, 2026-10-02): toda prueba funcional se ejecuta con
   Playwright (E2E real contra Docker+MySQL reales), y toda propuesta

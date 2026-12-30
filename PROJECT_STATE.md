@@ -35855,3 +35855,147 @@ Commiteado (`9cafd9d`) y ya incluido en el deploy a producción del
 punto 563 (era ancestro de `5fa0e2e` al momento del `git archive HEAD`)
 — confirmado post-hoc con `md5sum` real de `admin.js`/`admin.html`/
 `admin.css`/`style.css` contra el servidor, los 4 coinciden exacto.
+
+## Punto 564 (30 dic 2026) — Cotizaciones y pedidos: eliminar (papelera) + multi-producto con suma automática (card 02 + captura 03)
+
+Pedido del usuario tras el Artifact de 5 propuestas de la sesión
+anterior: tarjeta de la **opción 02** (ícono de papelera directo en
+tarjetas ya cerradas, sin kebab) + captura de la **opción 03** (resumen
+arriba con total grande + lista de productos debajo + papelera
+dedicada). Además, regla nueva para todo el proyecto (ver CLAUDE.md
+"Piso de pruebas aritméticas/contables por giro" y memoria
+`feedback_pruebas_todos_los_giros.md`): cualquier cambio a sumas/
+cortes/balances/contable se prueba contra los 9 giros de ahora en
+adelante.
+
+**Backend** (`backend/db.js`, `backend/server.js`):
+- `pedido_productos.precio_unitario` (nueva columna, `ALTER TABLE`
+  condicional) — hasta ahora esta tabla era SOLO líneas "extra" del modo
+  materiaprima, sin ningún dato monetario. Se reaprovecha como fuente
+  real de TODAS las líneas de cualquier giro cuando el body manda
+  `productos[]`.
+- `validarDatosPedido()`: con `productos[]` no vacío, calcula
+  `concepto`/`cantidad` SOLOS — mismo formato exacto que ya arma
+  Registrar venta (`"N x Desc ($X.XX c/u)"` por línea, join `\n`), para
+  que el parser ya existente del frontend
+  (`parsearProductoDeLinea()`/ticket de impresión) siga funcionando sin
+  cambios. Valida por línea: descripción, cantidad>0, precio≥0, tope de
+  50 líneas, y si trae `producto_id` real: existencia, mínimo de pedido,
+  y el mismo candado de enteros que ya usa Ventas
+  (`producto.permite_decimales`) — los giros de conteo (producto/
+  servicio/farmacia/abarrotes/eventos/salon/bebidas) exigen enteros, los
+  de medida continua (materiaprima/refaccionaria) sí admiten decimales.
+  Sin `productos[]`, el camino de concepto/cantidad de texto libre de
+  siempre sigue 100% intacto (retrocompatible).
+- `reemplazarProductosPedido()`: DELETE+INSERT completo de las líneas —
+  mismo criterio "lista satélite reconstruida completa" que el resto
+  del proyecto. Conectado en POST (alta) y PUT (edición) de
+  `/api/admin/pedidos`.
+- Papelera real: `DELETE /api/admin/pedidos/:id` (solo si
+  entregado/cancelado, 409 si sigue abierto — el backend nunca confía
+  en que el botón de la UI ya lo filtró), `POST
+  /api/admin/pedidos/:id/restaurar`, `GET /api/admin/pedidos?papelera=true`
+  (mismo patrón `?papelera=true` que ya usa Gastos). **Cambio de
+  comportamiento documentado a propósito**: el comentario viejo de
+  `cancelar` decía "nunca se borra... el reporte depende de que el
+  historial se conserve" — ya no es cierto: una vez en la papelera, un
+  pedido cancelado/entregado sale de "Motivos de cancelación" y del
+  resto de `reportes/resumen` (todos filtran `eliminado_en IS NULL`),
+  mismo criterio ya establecido para Ventas/Gastos. Se corrigió el
+  comentario en el código para que ninguna sesión futura asuma lo viejo.
+
+**Frontend** (`frontend/admin.html`/`admin.js`/`admin.css`):
+- Tarjeta del kanban: columnas Entregado/Cancelado muestran el ícono de
+  papelera (`.btn-icono-accion-peligro`, mismo patrón del resto del
+  sitio) en vez del kebab — "Ver detalle" se sigue alcanzando con clic
+  en el cuerpo de la tarjeta (ya existía, sin tocar). Columnas abiertas
+  sin cambios (kebab con Entregar/Cancelar).
+- Modal "Nuevo pedido": el buscador de producto único + concepto/monto
+  de texto libre se reemplazó por captura multi-línea (resumen con
+  total grande + conteo, lista de líneas con subtotal y botón de
+  quitar, captura de la siguiente línea con buscador de inventario
+  opcional + descripción/cantidad/precio manual + "+ Agregar"). Reusa
+  `obtenerValorNumerico()` en los 2 campos numéricos nuevos (coma de
+  miles) — mismo gotcha ya documentado, sin repetirlo esta vez.
+- Pestaña Activos/Papelera (`.view-toggle`, mismo componente que
+  Gastos) — "+ Nuevo pedido" se oculta en la vista de papelera.
+- **Alcance explícito, fuera de esta sesión**: el panel "Ver detalle"
+  de un pedido ABIERTO (editar) sigue mostrando concepto/cantidad como
+  texto libre editable, sin la captura multi-línea — editar un pedido
+  creado con `productos[]` muestra el texto auto-generado como punto de
+  partida editable, pero guardar ahí sin volver a mandar `productos[]`
+  NO actualiza `pedido_productos` (quedan líneas desincronizadas del
+  texto editado a mano). No rompe nada visible (el kanban siempre lee
+  `concepto`/`cantidad`, nunca `pedido_productos`), pero es una brecha
+  conocida a cerrar en una sesión futura si se pide editar líneas de un
+  pedido ya multi-producto.
+
+**Pruebas** (regla nueva aplicada desde el día uno): 17 tests nuevos en
+`backend/test/integration/pedidos.test.js` — suma con 2 líneas
+manuales, producto de conteo con decimal (400), producto de medida
+continua con decimal (201, giros materiaprima/refaccionaria), mínimo de
+pedido por línea, precio negativo, descripción vacía, tope de 50
+líneas, `productos: []` cae al camino legado, PUT reemplaza líneas, y 8
+tests de eliminar/restaurar/papelera. Suite completa backend: 80/80
+suites, 1587/1587 tests, sin regresiones en los 38 tests preexistentes
+de Pedidos.
+
+**Verificado real en Docker local** (clics reales, no solo mocks):
+login real, alta de cotización con 2 líneas (una con precio
+`"1,500.50"` tecleado con coma — confirma el gotcha de coma de miles
+cubierto también aquí), total calculado solo ($5,001.50 = exacto),
+tarjeta del kanban con el concepto multilínea y el total correctos,
+ícono de papelera en tarjeta "Entregado" → modal de confirmación real →
+"Pedido movido a la papelera" → columna en 0 → pestaña Papelera
+muestra la tarjeta con botón de restaurar → "Pedido restaurado." →
+papelera vacía con el mensaje correcto. De paso se corrigió un typo de
+gramática preexistente en el toast de alta ("cotización creadoa" →
+"cotización creada").
+
+Desplegado en Docker local (`docker compose build backend frontend` +
+`up -d --force-recreate`), `/api/health` OK.
+
+## Punto 565 (30 dic 2026) — Kerberos: modo mantenimiento, rediseño entrypoint+su-exec (ya desplegado a producción por sesión concurrente, pendiente solo de commitear)
+
+Trabajo real de una sesión concurrente a la de los puntos 557-564 (CRM/
+Pedidos) — documentado aquí porque esa sesión dejó explícito en
+`cmem.md` que el commit quedaba pendiente "para la próxima sesión que
+tenga el working tree libre" (restricción: no commitear/pushear
+mientras 2 sesiones tocan el repo a la vez).
+
+**Problema real**: `docker-compose.yml` fijaba el orden de arranque
+(`frontend` esperaba a `kerberos: service_started`) para que el volumen
+nombrado `mantenimiento_gate` heredara el dueño `appuser:appgroup` (vía
+`USER appuser` del Dockerfile de Kerberos) en vez de `root:root` — un
+volumen nombrado vacío solo copia el dueño de la ruta de montaje la
+PRIMERA vez que algún contenedor lo monta. Al desplegar a producción
+(Docker Swarm), ese fix no sirve: **Swarm no soporta `depends_on`**, así
+que no había forma de garantizar el orden y el primer intento de
+activar mantenimiento desde `/kerberos` en producción habría truncado
+con "Permission denied".
+
+**Rediseño real** (`kerberos/Dockerfile` + `kerberos/docker-entrypoint.sh`
+nuevo): el contenedor ya no fija `USER appuser` estático — arranca como
+root SOLO para `mkdir -p /mantenimiento-gate && chown appuser:appgroup
+/mantenimiento-gate` en cada boot (determinista sin importar el orden
+real de arranque) y suelta privilegios con `exec su-exec appuser "$@"`
+antes de `node server.js`. `depends_on` se quitó de
+`docker-compose.yml` (ya no hace falta). Verificado real en Docker
+local arrancando `frontend` ANTES que `kerberos` a propósito (peor
+caso): escritura sigue funcionando, `appuser` confirmado como PID 1 (no
+root).
+
+**Ya desplegado a producción real** (Vultr, mismo día): backup previo,
+`VULTR/docker-stack.yml` (gitignored) actualizado a mano con el volumen
+`mantenimiento-gate` (bind mount real en ambos servicios, directorio
+creado a mano en el host — Swarm no autocrea el origen de un bind mount,
+a diferencia de Compose), `docker service update --force` de
+`clarvo_kerberos`/`clarvo_frontend`, verificación real end-to-end
+(activar mantenimiento vía API real → 503 real en `clarvo.mx` → 200 de
+vuelta), smoke-test obligatorio (pasó en la segunda corrida — la
+primera tuvo un timeout transitorio ajeno a este cambio, ver detalle
+completo en `cmem.md`), Stripe/reCAPTCHA revertidos a producción real,
+verificado con grep del bundle servido.
+
+**Este punto solo documenta y cierra el commit** — el código ya corría
+en producción desde antes; `git log` no lo reflejaba hasta ahora.

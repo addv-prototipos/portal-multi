@@ -186,6 +186,30 @@ usado en todo este repo hasta hoy) cuenta como prueba de
 
 ## Reglas persistentes de coordinación
 
+- **Piso de pruebas aritméticas/contables por giro** (decisión explícita
+  del usuario, 30 dic 2026, dada al pedir mejoras a Cotizaciones y
+  pedidos — "que sean de regresión y consistencia en cortes, sumas,
+  balances y todas las operaciones aritméticas, matemáticas,
+  estadísticas, contabilidad etcétera"): **cualquier** cambio que toque
+  una suma de línea, subtotal, total, corte de caja, balance, promedio,
+  proyección, IVA, descuento o utilidad debe traer pruebas de regresión
+  y consistencia corridas contra **los 9 giros de negocio soportados**
+  (`MODOS_VENTA_VALIDOS_ADMIN` en `backend/server.js`: `producto`,
+  `servicio`, `farmacia`, `abarrotes`, `eventos`, `salon`, `bebidas`,
+  `refaccionaria`, `materiaprima`), no solo contra el giro donde se
+  originó el requerimiento — esta lista puede crecer, verificar en
+  código antes de asumir que sigue siendo la misma. Precedente real que
+  motivó la regla: el bug de coma de miles en `Number(input.value)` se
+  encontró y corrigió 3 veces en archivos distintos (puntos 552/555/556)
+  porque ninguna corrección anterior había grepeado sistemáticamente los
+  9 giros desde el principio. Nunca basta un solo caso feliz con datos
+  genéricos — cubrir cantidades con decimales (permitidas en
+  materiaprima/refaccionaria, enteras en el resto), montos con coma de
+  miles tecleados, varias líneas sumando a un total, y
+  descuento/IVA aplicados sobre el total ya sumado (nunca sobre una
+  sola línea). Esto se suma al piso ya existente del protocolo
+  `addv-web-app` (pruebas unitarias+funcionales siempre) — lo precisa
+  para el dominio aritmético/contable, no lo reemplaza.
 - **Playwright para pruebas funcionales y propuestas visuales** (decisión
   del usuario, 2026-10-02): toda prueba funcional se ejecuta con
   Playwright (E2E real contra Docker+MySQL reales), y toda propuesta

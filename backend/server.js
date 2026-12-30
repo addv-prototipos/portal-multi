@@ -10776,13 +10776,84 @@ async function validarDatosPedido(body) {
     }
     tipo = body.tipo;
   }
-  const concepto = sanitizeText(body.concepto, 255);
-  if (!concepto) {
-    return { error: 'El concepto del pedido es obligatorio.' };
-  }
-  const cantidad = Number(body.cantidad);
-  if (!Number.isFinite(cantidad) || cantidad <= 0) {
-    return { error: 'El monto estimado debe ser un número mayor a cero.' };
+  // Multi-producto (punto en curso, pedido explícito del usuario: "que
+  // se puedan agregar más de 1 [producto], para que sea lo más fiel a
+  // registrar ventas, que haga la suma"). Con `productos` (arreglo) en
+  // el body, el concepto/monto de texto libre de siempre se CALCULA
+  // solo a partir de las líneas — mismo formato exacto que ya arma
+  // Registrar venta (`frontend/admin.js:textoProductoOrden()`:
+  // "N x Concepto ($X.XX c/u)" por línea) para que el mismo parser que
+  // ya existe (`parsearProductoDeLinea()`) pueda reconstruir la lista en
+  // cualquier pantalla que lo necesite, sin inventar un formato nuevo.
+  // Sin `productos[]` en el body, el camino de un solo concepto/monto de
+  // texto libre sigue intacto (retrocompatible con pedidos ya creados en
+  // cualquiera de los 9 giros antes de este punto).
+  let concepto;
+  let cantidad;
+  let productos = null;
+  if (Array.isArray(body.productos) && body.productos.length > 0) {
+    if (body.productos.length > 50) {
+      return { error: 'Un pedido admite máximo 50 productos.' };
+    }
+    productos = [];
+    let sumaTotal = 0;
+    for (const linea of body.productos) {
+      const descripcionLinea = sanitizeText(linea && linea.descripcion, 255);
+      if (!descripcionLinea) {
+        return { error: 'Cada producto necesita una descripción.' };
+      }
+      const cantidadLinea = Number(linea && linea.cantidad);
+      if (!Number.isFinite(cantidadLinea) || cantidadLinea <= 0) {
+        return { error: `La cantidad de "${descripcionLinea}" debe ser un número mayor a cero.` };
+      }
+      const precioLinea = Number(linea && linea.precio_unitario);
+      if (!Number.isFinite(precioLinea) || precioLinea < 0) {
+        return { error: `El precio unitario de "${descripcionLinea}" no es válido.` };
+      }
+      let productoIdLinea = null;
+      if (linea && linea.producto_id !== undefined && linea.producto_id !== null && linea.producto_id !== '') {
+        const idCandidato = Number(linea.producto_id);
+        if (!Number.isInteger(idCandidato)) {
+          return { error: `Producto inválido en la línea "${descripcionLinea}".` };
+        }
+        const producto = await obtenerProductoPorId(idCandidato);
+        if (!producto) {
+          return { error: `El producto "${descripcionLinea}" ya no existe.` };
+        }
+        // Mismo candado que ya usa el inventario real (Punto 175) —
+        // aplica igual sin importar el giro: un producto de conteo
+        // (pieza/caja/bulto) nunca admite decimales, uno de medida
+        // continua (litro/kilo/metro, típico en materiaprima/
+        // refaccionaria) sí.
+        if (!producto.permite_decimales && !Number.isInteger(cantidadLinea)) {
+          return { error: `"${descripcionLinea}" se vende por pieza — la cantidad debe ser un número entero.` };
+        }
+        if (producto.cantidad_minima_pedido !== null && producto.cantidad_minima_pedido !== undefined) {
+          const minimo = Number(producto.cantidad_minima_pedido);
+          if (cantidadLinea < minimo) {
+            return { error: `La cantidad mínima de pedido para "${descripcionLinea}" es ${minimo}.` };
+          }
+        }
+        productoIdLinea = producto.id;
+      }
+      const subtotalLinea = Math.round(cantidadLinea * precioLinea * 100) / 100;
+      sumaTotal = Math.round((sumaTotal + subtotalLinea) * 100) / 100;
+      productos.push({ productoId: productoIdLinea, descripcion: descripcionLinea, cantidad: cantidadLinea, precioUnitario: precioLinea });
+    }
+    if (sumaTotal <= 0) {
+      return { error: 'El total del pedido debe ser mayor a cero.' };
+    }
+    concepto = productos.map((p) => `${p.cantidad} x ${p.descripcion} ($${p.precioUnitario.toFixed(2)} c/u)`).join('\n');
+    cantidad = sumaTotal;
+  } else {
+    concepto = sanitizeText(body.concepto, 255);
+    if (!concepto) {
+      return { error: 'El concepto del pedido es obligatorio.' };
+    }
+    cantidad = Number(body.cantidad);
+    if (!Number.isFinite(cantidad) || cantidad <= 0) {
+      return { error: 'El monto estimado debe ser un número mayor a cero.' };
+    }
   }
   let descuentoPorcentaje = null;
   if (body.descuento_porcentaje !== undefined && body.descuento_porcentaje !== null && body.descuento_porcentaje !== '') {
@@ -10807,33 +10878,39 @@ async function validarDatosPedido(body) {
   // para el alta manual también (menos clics, pedido explícito del
   // usuario). Default 1 si no se manda; sigue viviendo en la misma
   // columna `producto_cantidad`, ya no exclusiva de cuando hay producto.
+  // Con `productos[]` (nuevo, multi-producto) estos 2 campos singulares
+  // quedan en sus defaults y sin validar — el detalle real por línea ya
+  // vive en `pedido_productos` (ver POST/PUT de abajo), nunca se mezclan
+  // los 2 mecanismos en el mismo pedido.
   let productoCantidad = 1;
-  if (body.producto_cantidad !== undefined && body.producto_cantidad !== null && body.producto_cantidad !== '') {
-    const unidades = Number(body.producto_cantidad);
-    if (!Number.isFinite(unidades) || unidades <= 0) {
-      return { error: 'La cantidad debe ser un número mayor a cero.' };
-    }
-    productoCantidad = unidades;
-  }
   let productoId = null;
-  if (body.producto_id !== undefined && body.producto_id !== null && body.producto_id !== '') {
-    const idCandidato = Number(body.producto_id);
-    if (!Number.isInteger(idCandidato)) {
-      return { error: 'Producto inválido.' };
+  if (!productos) {
+    if (body.producto_cantidad !== undefined && body.producto_cantidad !== null && body.producto_cantidad !== '') {
+      const unidades = Number(body.producto_cantidad);
+      if (!Number.isFinite(unidades) || unidades <= 0) {
+        return { error: 'La cantidad debe ser un número mayor a cero.' };
+      }
+      productoCantidad = unidades;
     }
-    const producto = await obtenerProductoPorId(idCandidato);
-    if (!producto) {
-      return { error: 'El producto seleccionado ya no existe.' };
-    }
-    productoId = producto.id;
-    // Arquitectura A, modo "materiaprima" (punto en curso): "pedido
-    // mínimo" — alcance acotado a Pedidos (no a Ventas, ver análisis de
-    // compatibilidad), decisión explícita para no tocar la validación ya
-    // probada de ordenes_compra/orden_productos.
-    if (producto.cantidad_minima_pedido !== null && producto.cantidad_minima_pedido !== undefined) {
-      const minimo = Number(producto.cantidad_minima_pedido);
-      if (productoCantidad < minimo) {
-        return { error: `La cantidad mínima de pedido para este producto es ${minimo}.` };
+    if (body.producto_id !== undefined && body.producto_id !== null && body.producto_id !== '') {
+      const idCandidato = Number(body.producto_id);
+      if (!Number.isInteger(idCandidato)) {
+        return { error: 'Producto inválido.' };
+      }
+      const producto = await obtenerProductoPorId(idCandidato);
+      if (!producto) {
+        return { error: 'El producto seleccionado ya no existe.' };
+      }
+      productoId = producto.id;
+      // Arquitectura A, modo "materiaprima" (punto en curso): "pedido
+      // mínimo" — alcance acotado a Pedidos (no a Ventas, ver análisis de
+      // compatibilidad), decisión explícita para no tocar la validación ya
+      // probada de ordenes_compra/orden_productos.
+      if (producto.cantidad_minima_pedido !== null && producto.cantidad_minima_pedido !== undefined) {
+        const minimo = Number(producto.cantidad_minima_pedido);
+        if (productoCantidad < minimo) {
+          return { error: `La cantidad mínima de pedido para este producto es ${minimo}.` };
+        }
       }
     }
   }
@@ -10851,7 +10928,27 @@ async function validarDatosPedido(body) {
     fechaEstimadaLlegada = texto;
   }
 
-  return { tipo, concepto, cantidad, descuentoPorcentaje, email, nombreClienteManual, productoId, productoCantidad, proveedorPedido, fechaEstimadaLlegada };
+  return { tipo, concepto, cantidad, descuentoPorcentaje, email, nombreClienteManual, productoId, productoCantidad, proveedorPedido, fechaEstimadaLlegada, productos };
+}
+
+// Reemplaza por completo las líneas de producto de un pedido (DELETE +
+// INSERT, nunca un diff) — mismo criterio "lista satélite reconstruida
+// completa" que el resto del proyecto usa para listas de líneas
+// múltiples al editar (ej. `orden_productos` en el PUT de Ventas).
+// `productos` ya viene validado por `validarDatosPedido()` — nunca se
+// llama con datos crudos del body.
+async function reemplazarProductosPedido(pedidoId, productos) {
+  await pool.query('DELETE FROM pedido_productos WHERE pedido_id = ?', [pedidoId]);
+  if (!productos || productos.length === 0) return;
+  const ahora = new Date();
+  ahora.setMilliseconds(0);
+  for (const p of productos) {
+    await pool.query(
+      `INSERT INTO pedido_productos (pedido_id, producto_id, descripcion, cantidad, precio_unitario, creado_en)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [pedidoId, p.productoId, p.descripcion, p.cantidad, p.precioUnitario, ahora]
+    );
+  }
 }
 
 // Crea un pedido — siempre nace en la columna "Pedido".
@@ -10879,6 +10976,7 @@ app.post(
     const numeroPedido = generarNumeroPedido(resultado.insertId);
     await pool.query('UPDATE pedidos SET numero_pedido = ? WHERE id = ?', [numeroPedido, resultado.insertId]);
     await registrarHistorialPedido(resultado.insertId, null, 'pedido', ahora);
+    if (datos.productos) await reemplazarProductosPedido(resultado.insertId, datos.productos);
 
     res.status(201).json({
       id: resultado.insertId,
@@ -10912,7 +11010,10 @@ app.get(
   requireAdminAuth,
   requireAdminArea('administrador', 'ventas'),
   asyncHandler(async (req, res) => {
-    const condiciones = ['pe.eliminado_en IS NULL'];
+    // Mismo patrón que Gastos (`?papelera=true`): activos por defecto,
+    // papelera solo si se pide explícito — nunca las 2 vistas mezcladas.
+    const verPapelera = req.query.papelera === 'true';
+    const condiciones = [verPapelera ? 'pe.eliminado_en IS NOT NULL' : 'pe.eliminado_en IS NULL'];
     const params = [];
     const busqueda = typeof req.query.busqueda === 'string' ? req.query.busqueda.trim() : '';
     if (busqueda) {
@@ -11284,7 +11385,7 @@ app.get(
     const pedidoId = Number(req.params.id);
     if (!Number.isInteger(pedidoId)) return res.status(400).json({ error: 'Identificador inválido.' });
     const [filas] = await pool.query(
-      `SELECT pp.id, pp.producto_id, pp.descripcion, pp.cantidad, p.nombre AS producto_nombre
+      `SELECT pp.id, pp.producto_id, pp.descripcion, pp.cantidad, pp.precio_unitario, p.nombre AS producto_nombre
          FROM pedido_productos pp
          LEFT JOIN productos p ON p.id = pp.producto_id
         WHERE pp.pedido_id = ?
@@ -11298,6 +11399,8 @@ app.get(
         producto_nombre: f.producto_nombre,
         descripcion: f.descripcion,
         cantidad: Number(f.cantidad),
+        precio_unitario: f.precio_unitario === null ? null : Number(f.precio_unitario),
+        subtotal: f.precio_unitario === null ? null : Math.round(Number(f.cantidad) * Number(f.precio_unitario) * 100) / 100,
       })),
     });
   })
@@ -11410,6 +11513,10 @@ app.put(
         WHERE id = ?`,
       [datos.concepto, datos.cantidad, datos.descuentoPorcentaje, datos.email, datos.nombreClienteManual, datos.productoId, datos.productoCantidad, datos.proveedorPedido, datos.fechaEstimadaLlegada, ahora, datos.tipo, id]
     );
+    // Reemplazo completo de líneas SOLO cuando el body manda `productos`
+    // — editar un pedido viejo (concepto de texto libre, sin `productos`)
+    // nunca borra líneas que de por sí no existían.
+    if (datos.productos) await reemplazarProductosPedido(id, datos.productos);
     res.json({ ok: true });
   })
 );
@@ -11451,9 +11558,14 @@ app.put(
   })
 );
 
-// Cancela un pedido — terminal, queda visible para siempre (nunca se
-// borra) porque el reporte "Motivos de cancelación" depende de que el
-// historial se conserve.
+// Cancela un pedido — terminal (nunca vuelve a moverse de columna).
+// Punto en curso (pedido explícito del usuario — Opción D/papelera):
+// "nunca se borra" dejó de ser cierto a partir de aquí — ahora SÍ se
+// puede eliminar (ver DELETE .../:id más abajo), con el mismo criterio
+// ya usado en Ventas/Gastos: una vez en la papelera, sale de "Motivos
+// de cancelación" y del resto de reportes/resumen (todos filtran
+// `eliminado_en IS NULL`) — comportamiento consistente con el resto del
+// sitio, no un descuido nuevo.
 app.put(
   '/api/admin/pedidos/:id/cancelar',
   adminApiLimiter,
@@ -11482,6 +11594,64 @@ app.put(
     );
     await registrarHistorialPedido(id, pedido.estado, 'cancelado', ahora);
     res.json({ ok: true, estado: 'cancelado' });
+  })
+);
+
+// Borrado lógico: manda el pedido a la papelera. Mismo patrón que
+// Gastos (`DELETE /api/admin/gastos/:id`) — nunca toca
+// `pedido_productos` ni el historial, solo `eliminado_en`. Solo se
+// puede eliminar un pedido ya CERRADO (entregado/cancelado) — el botón
+// de la tarjeta (ícono de bote de basura) solo aparece ahí a propósito;
+// el backend nunca confía en eso y lo valida de nuevo, igual que el
+// resto de candados de este archivo.
+app.delete(
+  '/api/admin/pedidos/:id',
+  adminApiLimiter,
+  requiereFeature('ventasHabilitado'),
+  requiereFeature('inventariosHabilitado'),
+  requiereFeature('pedidosHabilitado'),
+  requireAdminAuth,
+  requireAdminArea('administrador', 'ventas'),
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: 'Identificador inválido.' });
+
+    const [filas] = await pool.query('SELECT estado FROM pedidos WHERE id = ? AND eliminado_en IS NULL', [id]);
+    const pedido = filas[0];
+    if (!pedido) return res.status(404).json({ error: 'Pedido no encontrado.' });
+    if (pedido.estado !== 'entregado' && pedido.estado !== 'cancelado') {
+      return res.status(409).json({ error: 'Solo se puede eliminar un pedido ya entregado o cancelado.' });
+    }
+
+    const ahora = new Date();
+    ahora.setMilliseconds(0);
+    await pool.query('UPDATE pedidos SET eliminado_en = ?, actualizado_en = ? WHERE id = ?', [ahora, ahora, id]);
+    res.json({ ok: true, mensaje: 'Pedido movido a la papelera.' });
+  })
+);
+
+// Restaura un pedido que estaba en la papelera (deshace el borrado
+// lógico) — regresa a la columna que ya tenía (entregado/cancelado),
+// nunca reabre el pedido a una etapa anterior.
+app.post(
+  '/api/admin/pedidos/:id/restaurar',
+  adminApiLimiter,
+  requiereFeature('ventasHabilitado'),
+  requiereFeature('inventariosHabilitado'),
+  requiereFeature('pedidosHabilitado'),
+  requireAdminAuth,
+  requireAdminArea('administrador', 'ventas'),
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: 'Identificador inválido.' });
+
+    const [filas] = await pool.query('SELECT id FROM pedidos WHERE id = ? AND eliminado_en IS NOT NULL', [id]);
+    if (!filas[0]) return res.status(404).json({ error: 'Pedido no encontrado en la papelera.' });
+
+    const ahora = new Date();
+    ahora.setMilliseconds(0);
+    await pool.query('UPDATE pedidos SET eliminado_en = NULL, actualizado_en = ? WHERE id = ?', [ahora, id]);
+    res.json({ ok: true, mensaje: 'Pedido restaurado.' });
   })
 );
 

@@ -501,3 +501,197 @@ describe('Pedidos — candado por plan (pedidosHabilitado)', () => {
     expect(res.status).toBe(200);
   });
 });
+
+// Punto en curso: multi-producto en Pedidos ("que se puedan agregar más
+// de 1, para que sea lo más fiel a registrar ventas, que haga la suma")
+// + eliminar/restaurar (papelera). Regla nueva del usuario (30 dic
+// 2026, ver CLAUDE.md "Piso de pruebas aritméticas/contables por giro"):
+// la suma se prueba con productos de conteo (permite_decimales=false —
+// representa producto/servicio/farmacia/abarrotes/eventos/salon/bebidas)
+// Y con productos de medida continua (permite_decimales=true —
+// representa materiaprima/refaccionaria), nunca solo un caso feliz.
+describe('Admin: Pedidos — multi-producto (suma automática)', () => {
+  afterEach(() => {
+    pool.query.mockReset();
+    obtenerProductoPorId.mockReset();
+  });
+
+  test('2 líneas manuales (sin producto_id, cualquier giro): concepto y cantidad se calculan solos', async () => {
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    pool.query.mockResolvedValueOnce([{ insertId: 10, affectedRows: 1 }]); // INSERT pedidos
+    pool.query.mockResolvedValueOnce([{ affectedRows: 1 }]); // UPDATE numero_pedido
+    pool.query.mockResolvedValueOnce([{ affectedRows: 0 }]); // DELETE pedido_productos (ninguna previa)
+    pool.query.mockResolvedValueOnce([{ insertId: 1 }]); // INSERT línea 1
+    pool.query.mockResolvedValueOnce([{ insertId: 2 }]); // INSERT línea 2
+
+    const res = await request(app)
+      .post('/api/admin/pedidos')
+      .auth(usuario, password)
+      .send({
+        productos: [
+          { descripcion: 'Mano de obra', cantidad: 3, precio_unitario: 500 },
+          { descripcion: 'Visita técnica', cantidad: 1, precio_unitario: 250 },
+        ],
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body.cantidad).toBe(1750); // 3*500 + 1*250
+    expect(res.body.concepto).toBe('3 x Mano de obra ($500.00 c/u)\n1 x Visita técnica ($250.00 c/u)');
+  });
+
+  test('producto de CONTEO (permite_decimales=false, giros producto/abarrotes/farmacia/etc.): cantidad decimal responde 400', async () => {
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    obtenerProductoPorId.mockResolvedValue({ id: 7, permite_decimales: false, cantidad_minima_pedido: null });
+    const res = await request(app)
+      .post('/api/admin/pedidos')
+      .auth(usuario, password)
+      .send({ productos: [{ producto_id: 7, descripcion: 'Playera talla M', cantidad: 2.5, precio_unitario: 180 }] });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/entero/i);
+  });
+
+  test('producto de MEDIDA CONTINUA (permite_decimales=true, giros materiaprima/refaccionaria): cantidad decimal se acepta', async () => {
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    obtenerProductoPorId.mockResolvedValue({ id: 8, permite_decimales: true, cantidad_minima_pedido: null });
+    pool.query.mockResolvedValueOnce([{ insertId: 11, affectedRows: 1 }]);
+    pool.query.mockResolvedValueOnce([{ affectedRows: 1 }]);
+    pool.query.mockResolvedValueOnce([{ affectedRows: 0 }]);
+    pool.query.mockResolvedValueOnce([{ insertId: 1 }]);
+
+    const res = await request(app)
+      .post('/api/admin/pedidos')
+      .auth(usuario, password)
+      .send({ productos: [{ producto_id: 8, descripcion: 'Varilla 3/8', cantidad: 12.5, precio_unitario: 145 }] });
+
+    expect(res.status).toBe(201);
+    expect(res.body.cantidad).toBe(1812.5); // 12.5 * 145
+  });
+
+  test('cantidad mínima de pedido por línea: por debajo del mínimo responde 400', async () => {
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    obtenerProductoPorId.mockResolvedValue({ id: 9, permite_decimales: true, cantidad_minima_pedido: 50 });
+    const res = await request(app)
+      .post('/api/admin/pedidos')
+      .auth(usuario, password)
+      .send({ productos: [{ producto_id: 9, descripcion: 'Cemento gris', cantidad: 10, precio_unitario: 220 }] });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/mínima/i);
+  });
+
+  test('línea con precio unitario negativo responde 400', async () => {
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    const res = await request(app)
+      .post('/api/admin/pedidos')
+      .auth(usuario, password)
+      .send({ productos: [{ descripcion: 'X', cantidad: 1, precio_unitario: -5 }] });
+    expect(res.status).toBe(400);
+  });
+
+  test('línea sin descripción responde 400', async () => {
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    const res = await request(app)
+      .post('/api/admin/pedidos')
+      .auth(usuario, password)
+      .send({ productos: [{ descripcion: '   ', cantidad: 1, precio_unitario: 10 }] });
+    expect(res.status).toBe(400);
+  });
+
+  test('más de 50 productos responde 400', async () => {
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    const productos = Array.from({ length: 51 }, (_, i) => ({ descripcion: `Línea ${i}`, cantidad: 1, precio_unitario: 1 }));
+    const res = await request(app).post('/api/admin/pedidos').auth(usuario, password).send({ productos });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/50/);
+  });
+
+  test('productos: [] (arreglo vacío) cae al camino de concepto/cantidad de texto libre de siempre', async () => {
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    const res = await request(app)
+      .post('/api/admin/pedidos')
+      .auth(usuario, password)
+      .send({ productos: [], concepto: '', cantidad: 10 });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/concepto/i);
+  });
+
+  test('PUT edición con productos[]: reemplaza las líneas viejas por las nuevas', async () => {
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    pool.query.mockResolvedValueOnce([[{ estado: 'pedido' }]]); // SELECT estado
+    pool.query.mockResolvedValueOnce([{ affectedRows: 1 }]); // UPDATE pedidos
+    pool.query.mockResolvedValueOnce([{ affectedRows: 2 }]); // DELETE pedido_productos (2 líneas viejas)
+    pool.query.mockResolvedValueOnce([{ insertId: 5 }]); // INSERT línea nueva
+
+    const res = await request(app)
+      .put('/api/admin/pedidos/3')
+      .auth(usuario, password)
+      .send({ productos: [{ descripcion: 'Servicio actualizado', cantidad: 2, precio_unitario: 400 }] });
+
+    expect(res.status).toBe(200);
+    expect(pool.query).toHaveBeenCalledWith('DELETE FROM pedido_productos WHERE pedido_id = ?', [3]);
+  });
+});
+
+describe('Admin: Pedidos — Eliminar (papelera) / Restaurar', () => {
+  afterEach(() => {
+    pool.query.mockReset();
+  });
+
+  test('DELETE sin credenciales responde 401', async () => {
+    const res = await request(app).delete('/api/admin/pedidos/1');
+    expect(res.status).toBe(401);
+  });
+
+  test('DELETE sobre un pedido abierto (estado "pedido"): 409, nunca se elimina', async () => {
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    pool.query.mockResolvedValueOnce([[{ estado: 'pedido' }]]);
+    const res = await request(app).delete('/api/admin/pedidos/1').auth(usuario, password);
+    expect(res.status).toBe(409);
+  });
+
+  test('DELETE sobre un pedido cancelado: 200, se mueve a la papelera', async () => {
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    pool.query.mockResolvedValueOnce([[{ estado: 'cancelado' }]]);
+    pool.query.mockResolvedValueOnce([{ affectedRows: 1 }]);
+    const res = await request(app).delete('/api/admin/pedidos/1').auth(usuario, password);
+    expect(res.status).toBe(200);
+  });
+
+  test('DELETE sobre un pedido entregado: 200, se mueve a la papelera', async () => {
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    pool.query.mockResolvedValueOnce([[{ estado: 'entregado' }]]);
+    pool.query.mockResolvedValueOnce([{ affectedRows: 1 }]);
+    const res = await request(app).delete('/api/admin/pedidos/1').auth(usuario, password);
+    expect(res.status).toBe(200);
+  });
+
+  test('DELETE sobre un pedido inexistente: 404', async () => {
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    pool.query.mockResolvedValueOnce([[]]);
+    const res = await request(app).delete('/api/admin/pedidos/999').auth(usuario, password);
+    expect(res.status).toBe(404);
+  });
+
+  test('restaurar un pedido que SÍ está en la papelera: 200', async () => {
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    pool.query.mockResolvedValueOnce([[{ id: 1 }]]);
+    pool.query.mockResolvedValueOnce([{ affectedRows: 1 }]);
+    const res = await request(app).post('/api/admin/pedidos/1/restaurar').auth(usuario, password);
+    expect(res.status).toBe(200);
+  });
+
+  test('restaurar un pedido que NO está en la papelera: 404', async () => {
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    pool.query.mockResolvedValueOnce([[]]);
+    const res = await request(app).post('/api/admin/pedidos/1/restaurar').auth(usuario, password);
+    expect(res.status).toBe(404);
+  });
+
+  test('GET /api/admin/pedidos?papelera=true usa eliminado_en IS NOT NULL', async () => {
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    pool.query.mockResolvedValueOnce([[]]);
+    const res = await request(app).get('/api/admin/pedidos?papelera=true').auth(usuario, password);
+    expect(res.status).toBe(200);
+    const sqlUsado = pool.query.mock.calls[pool.query.mock.calls.length - 1][0];
+    expect(sqlUsado).toMatch(/eliminado_en IS NOT NULL/);
+  });
+});

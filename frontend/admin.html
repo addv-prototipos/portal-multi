@@ -2062,6 +2062,10 @@
             <h1>Cotizaciones y pedidos</h1>
           </div>
           <div class="admin-toolbar-right">
+            <div class="view-toggle" role="tablist" aria-label="Ver pedidos activos o papelera">
+              <button type="button" class="view-toggle-btn is-active" id="btn-ver-pedidos-activos" role="tab" aria-selected="true">Activos</button>
+              <button type="button" class="view-toggle-btn" id="btn-ver-pedidos-papelera" role="tab" aria-selected="false">Papelera</button>
+            </div>
             <span class="admin-count" id="pedidos-count">0 pedidos</span>
             <button type="button" class="btn btn-secondary" id="btn-refresh-pedidos">Actualizar</button>
             <button type="button" class="btn btn-primary" id="btn-nuevo-pedido">+ Nuevo pedido</button>
@@ -2069,6 +2073,8 @@
         </div>
         <div class="field-error" id="pedidos-error" role="alert"></div>
         <div class="pedidos-kanban" id="pedidos-kanban"></div>
+        <div class="pedidos-papelera-grid" id="pedidos-papelera-grid" hidden></div>
+        <p class="pedidos-papelera-vacio" id="pedidos-papelera-vacio" hidden>La papelera está vacía — los pedidos entregados o cancelados que elimines aparecerán aquí.</p>
       </div>
 
       <div id="vista-crm" hidden></div>
@@ -6768,53 +6774,44 @@
             <p class="field-hint" id="pedido-nuevo-tipo-hint">El cliente todavía está comparando precio o condiciones — nada se compromete aún. No es una venta ni afecta Cuentas por cobrar hasta que llegue a "Entregado".</p>
           </div>
 
-          <div class="field" id="pedido-nuevo-producto-wrap" hidden>
-            <label>Producto o servicio del catálogo <span class="field-mark optional">(opcional)</span></label>
-            <div class="orden-inventario-buscar-field" id="pedido-nuevo-producto-buscar-wrap">
-              <input type="text" id="pedido-nuevo-producto-buscar" placeholder="Escribe para buscar en tu inventario..." autocomplete="off" />
-              <div id="pedido-nuevo-producto-sugerencias" class="orden-inventario-sugerencias" hidden></div>
-              <p class="field-error" id="pedido-nuevo-producto-sin-resultados" role="alert" hidden>No hay resultados — prueba con otro nombre o el SKU.</p>
-            </div>
-            <div class="orden-inventario-seleccionado" id="pedido-nuevo-producto-seleccionado" hidden>
-              <div class="orden-inventario-seleccionado-info">
-                <strong id="pedido-nuevo-producto-seleccionado-nombre"></strong>
-                <span id="pedido-nuevo-producto-seleccionado-detalle"></span>
-              </div>
-              <button type="button" class="btn-icon" id="btn-pedido-nuevo-producto-quitar" aria-label="Quitar selección"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
-            </div>
-            <p class="field-hint">No aparta existencia — solo precarga el concepto y el monto estimado. El inventario se descuenta hasta que el pedido se entregue (venta real).</p>
-          </div>
         </div>
 
         <div class="pedido-nuevo-col-der">
-          <div class="field">
-            <label for="pedido-nuevo-concepto">Concepto <span class="required">*</span></label>
-            <textarea id="pedido-nuevo-concepto" rows="2" maxlength="255" placeholder="Ej. 40 bultos cemento gris, 12 varillas 3/8"></textarea>
-            <p class="field-error" id="error-pedido-nuevo-concepto" role="alert"></p>
+          <!-- Multi-producto (punto en curso, pedido explícito del usuario:
+               "que se puedan agregar más de 1, para que sea lo más fiel a
+               registrar ventas, que haga la suma") — reemplaza el concepto
+               de texto libre + monto estimado tecleado a mano. El total
+               SIEMPRE se calcula solo, sumando cantidad×precio unitario de
+               cada línea; nunca se vuelve a teclear. Funciona igual con o
+               sin inventario activo (el buscador de catálogo solo aparece
+               si `inventariosHabilitado` lo permite, ver
+               aplicarVisibilidadProductoPedido()) — sin inventario, cada
+               línea es 100% manual (descripción+cantidad+precio), mismo
+               criterio que Registrar venta. -->
+          <div class="field" id="pedido-nuevo-productos-field">
+            <label>Productos <span class="required">*</span></label>
+            <div class="pedido-productos-resumen">
+              <span class="pedido-productos-resumen-total" id="pedido-nuevo-productos-total">$0.00</span>
+              <span class="pedido-productos-resumen-conteo" id="pedido-nuevo-productos-conteo">0 productos</span>
+            </div>
+            <div class="pedido-productos-lista" id="pedido-nuevo-productos-lista"></div>
+            <div class="orden-inventario-buscar-field" id="pedido-nuevo-producto-buscar-wrap" hidden>
+              <input type="text" id="pedido-nuevo-producto-buscar" placeholder="Buscar en tu inventario..." autocomplete="off" />
+              <div id="pedido-nuevo-producto-sugerencias" class="orden-inventario-sugerencias" hidden></div>
+              <p class="field-error" id="pedido-nuevo-producto-sin-resultados" role="alert" hidden>No hay resultados — prueba con otro nombre o el SKU.</p>
+            </div>
+            <div class="pedido-productos-linea-captura">
+              <input type="text" id="pedido-nuevo-linea-descripcion" maxlength="255" placeholder="Concepto" />
+              <input type="text" inputmode="decimal" id="pedido-nuevo-linea-cantidad" placeholder="Cantidad" value="1" />
+              <input type="text" inputmode="decimal" id="pedido-nuevo-linea-precio" placeholder="Precio unitario" />
+              <button type="button" class="btn btn-secondary" id="btn-pedido-nuevo-linea-agregar">+ Agregar</button>
+            </div>
+            <p class="field-error" id="error-pedido-nuevo-productos" role="alert"></p>
           </div>
-          <div class="pedido-nuevo-row3">
-            <div class="field">
-              <label for="pedido-nuevo-producto-unidades">Cantidad</label>
-              <div class="stepper-cantidad">
-                <button type="button" class="stepper-cantidad-btn" id="btn-pedido-nuevo-cantidad-menos" aria-label="Restar una unidad">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M5 12h14" stroke-linecap="round" stroke-width="2.4"/></svg>
-                </button>
-                <input type="text" inputmode="numeric" id="pedido-nuevo-producto-unidades" value="1" />
-                <button type="button" class="stepper-cantidad-btn" id="btn-pedido-nuevo-cantidad-mas" aria-label="Sumar una unidad">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke-linecap="round" stroke-width="2.4"/></svg>
-                </button>
-              </div>
-            </div>
-            <div class="field">
-              <label for="pedido-nuevo-cantidad">Monto estimado (MXN) <span class="required">*</span></label>
-              <input type="text" inputmode="decimal" id="pedido-nuevo-cantidad" placeholder="0.00" />
-              <p class="field-error" id="error-pedido-nuevo-cantidad" role="alert"></p>
-            </div>
-            <div class="field">
-              <label for="pedido-nuevo-descuento">Descuento <span class="field-mark optional">(opcional)</span></label>
-              <input type="text" inputmode="decimal" id="pedido-nuevo-descuento" placeholder="0" />
-              <p class="field-error" id="error-pedido-nuevo-descuento" role="alert"></p>
-            </div>
+          <div class="field pedido-nuevo-descuento-field">
+            <label for="pedido-nuevo-descuento">Descuento <span class="field-mark optional">(opcional)</span></label>
+            <input type="text" inputmode="decimal" id="pedido-nuevo-descuento" placeholder="0" />
+            <p class="field-error" id="error-pedido-nuevo-descuento" role="alert"></p>
           </div>
           <div class="gastos-modal-grid">
             <div class="field">

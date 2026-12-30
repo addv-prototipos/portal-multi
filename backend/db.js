@@ -1335,6 +1335,23 @@ async function ensureSchema(db = pool) {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
+  // precio_unitario (punto en curso, mejoras a Cotizaciones y pedidos,
+  // pedido explícito del usuario): hasta ahora esta tabla era SOLO para
+  // líneas "extra" del modo materiaprima, sin ningún dato monetario (el
+  // comentario de arriba decía "para los otros 8 giros" el concepto
+  // seguía siendo texto libre de un solo producto). Ahora se repropósita
+  // como la fuente real de TODAS las líneas de producto de un pedido en
+  // CUALQUIER giro, para poder sumar un total real (como Registrar
+  // venta) en vez de un monto estimado tecleado a mano. NULL en filas ya
+  // existentes (nunca tuvieron precio) — nunca se asume 0, el backend
+  // distingue "sin precio capturado" de "precio real $0.00".
+  const [colsPedidoProductos] = await db.query(
+    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'pedido_productos'`
+  );
+  if (!colsPedidoProductos.map((c) => c.COLUMN_NAME).includes('precio_unitario')) {
+    await db.query('ALTER TABLE pedido_productos ADD COLUMN precio_unitario DECIMAL(12,2) NULL');
+  }
+
   // clientes_directorio (punto en curso, CRM — Opción D): alta DIRECTA de
   // un cliente desde CRM, sin pasar por una venta/cotización ni por el
   // portal. Antes de esta tabla, "contacto" en CRM era 100% derivado
