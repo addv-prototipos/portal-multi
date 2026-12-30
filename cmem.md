@@ -2201,3 +2201,14 @@ alta en CRM con los mismos datos → puente a Registrar venta → cliente
 pre-seleccionado con badge "Sin portal" idéntico a la captura →
 "Guardado con éxito". Solo código, sin cambio de esquema — no necesita
 resincronizar tenants al desplegar. Pendiente autorización para deploy.
+
+## 2026-12-30 — Punto 558 desplegado a producción (autorizado explícito)
+
+Solo backend reconstruido (server.js, sin cambio de esquema). Backup
+real -> git archive HEAD -- backend -> md5sum idéntico -> mantenimiento
+ON -> build+force-update backend -> recreate frontend (limpia
+centinela+IP cacheada) -> todos 200. Smoke-test obligatorio con
+Stripe/reCAPTCHA en prueba: alta real, tenant activado solo por
+webhook, borrado limpio. Revertido a producción real (confirmado).
+Limpieza de huérfanos. prodDoc.html actualizado. Deploy cerrado sin
+incidentes.

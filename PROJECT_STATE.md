@@ -35497,7 +35497,17 @@ desactualizado, sin `clientes_directorio` — resincronizado con
 `/internal/activar-tenant/t1` antes de la prueba.) Datos de prueba
 (venta, producto, contacto de directorio) borrados al cerrar.
 
-Pendiente: desplegar a producción con autorización explícita del
-usuario — este fix es solo código (`server.js`), sin cambio de esquema,
-así que NO requiere reinvocar `sincronizar-esquema-tenants.sh` (ya
-corrido para el punto 557).
+**Desplegado a producción (clarvo.mx) el mismo día, autorización
+explícita del usuario**: solo `backend/` reconstruido (`server.js`
+real, sin cambio de esquema, sin reinvocar
+`sincronizar-esquema-tenants.sh`) — backup real de ambas BD, `git
+archive HEAD -- backend`, `md5sum` de `server.js` idéntico local/
+servidor, modo mantenimiento ON → build → `service update --force
+clarvo_backend` (convergió) → recreate de `frontend` (limpia el
+centinela + IP cacheada del backend nuevo) → `/login`/`/api/health`/
+`/admin` todos 200. Smoke-test obligatorio con Stripe/reCAPTCHA en modo
+prueba: alta real completa (`smoke-test-1798601357480`), tenant
+activado SOLO por el webhook, borrado limpio. Revertido a producción
+real (confirmado `llaveActivaUltimos4:"lcqh"` + llave pública real de
+reCAPTCHA horneada en el bundle de clarvo-Site). Limpieza de huérfanos.
+`prodDoc.html` actualizado.
