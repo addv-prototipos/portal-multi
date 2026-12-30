@@ -35755,3 +35755,47 @@ el dominio sí puede recibir correo). Quedó un contacto de prueba
 ("Prueba MX Real") en `clientes_directorio` del dev local — dato de
 prueba inofensivo, no se limpió (credenciales root de MySQL no
 confirmadas a mano en esta sesión).
+
+## Punto 563 (30 dic 2026) — Puntos 559-562 desplegados a producción + evidencia del deploy
+
+Desplegado a `clarvo.mx` (Vultr, Docker Swarm) siguiendo el runbook de
+`VULTR/README-VULTR.md` al pie de la letra: backup real previo
+(`primary-20261230-060056.sql` 10.4 MB, `control-20261230-060056.sql`
+5.2 MB — ambos con tamaño real, nunca 0 bytes), modo mantenimiento
+activado (confirmado 503 real en `/login`, `/kerberos` exento), `git -c
+core.autocrlf=false archive HEAD` (backend+control+frontend+docker) →
+scp → extracción real en `/opt/clarvo` → `md5sum` idéntico local vs
+servidor en los 3 archivos más tocados (`server.js`, `validate.js`,
+`login.js`) antes de reconstruir nada.
+
+Rebuild + `docker service update --force` de `clarvo_backend` y
+`clarvo_frontend` (control/ no se tocó esta vez, ningún cambio en ese
+directorio) — ambos convergieron limpio, mantenimiento se quitó solo al
+recrear `frontend` (confirmado 200 real en `/login` después).
+
+**Stripe/reCAPTCHA a modo prueba** (valores reales guardados antes:
+Stripe "produccion"/llave terminada en "lcqh", reCAPTCHA real
+`6LcxHh0u...`/`6LcxHh0u...`) → **smoke-test obligatorio real**
+(`node VULTR/smoke-test-onboarding.js --borrar`, playwright-core
+instalado en el scratchpad de la sesión, nunca en `node_modules` del
+repo): alta real completa desde `clarvo.mx`, Checkout real de Stripe,
+webhook activó el tenant **solo** (`smoke-test-1798610842385`), tenant
+borrado al confirmar — **ok**. Revertido Stripe a "produccion" (mismo
+`lcqh` de antes) y reCAPTCHA a la llave real — verificado con
+`grep` real del bundle (`6LcxHh0uAAAAAOKMNi4WkKRHpSZFp4uH8qOKyW-6`,
+exacta a la original) tras rebuild+redeploy de `clarvo-Site` y
+`docker stack deploy` del stack principal.
+
+Limpieza de contenedores huérfanos corrida a mano
+(`limpieza-docker.sh`, gotcha de doble slash `//opt/...` de siempre
+contra el bug de MSYS/Git Bash con `.exe` nativos). `docker service ls`
+final: todo 1/1 salvo `garage-init` (0/1 por diseño, job de un solo
+tiro) y `mysql-replica` (0/0, sin segundo nodo todavía). `/api/health`
+real: `{"status":"ok"}`.
+
+Sin pasos de `ensureSchema()` en este deploy (ningún punto 560-562 tocó
+`backend/db.js`) — `sincronizar-esquema-tenants.sh` no aplicó.
+
+Commiteado y pusheado a GitHub antes del deploy
+(`5fa0e2e`, incluye también CLAUDE.md/AGENTS.md con los 2 gotchas
+nuevos de dropzone/MX).
