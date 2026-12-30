@@ -2212,3 +2212,23 @@ Stripe/reCAPTCHA en prueba: alta real, tenant activado solo por
 webhook, borrado limpio. Revertido a producción real (confirmado).
 Limpieza de huérfanos. prodDoc.html actualizado. Deploy cerrado sin
 incidentes.
+
+## 2026-12-29 — Bug cosmético: etiqueta "Equilibrio" del Termómetro recortada (punto 559)
+
+Usuario reportó con captura que la etiqueta del marcador de equilibrio
+en el gráfico Termómetro (Resumen financiero) se veía cortada arriba,
+pese a un fix previo ("centrándolo") insuficiente. Diagnóstico real con
+DevTools: #resumen-fin-utilidad-body tiene overflow:auto; con el
+equilibrio en el 72-87% de la escala (rango matemáticamente posible por
+el margen de escalaMax), bottom:% + translateY(-50%) empuja el TOP de
+la etiqueta de 2 líneas por encima del borde del contenedor — overflow
+no puede scrollear hacia arriba, se recorta en silencio. 6 propuestas
+en Artifact con tokens reales de style.css; usuario eligió Opción 1
+(reservar espacio + límite matemático). Implementado midiendo el alto
+REAL de tubo/etiqueta post-render (nunca hardcodeado) y topando
+marcador+etiqueta juntos con la fórmula exacta derivada de cómo el
+navegador calcula bottom+translateY. Verificado real con los mismos
+números del reporte Y con el peor caso teórico (break-even casi
+exacto) — clipped:false en ambos. Sin suite de tests frontend en este
+proyecto (vanilla sin build); verificación funcional real es la única
+disponible. Pendiente: commitear y, si se autoriza, desplegar.

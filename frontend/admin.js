@@ -18770,8 +18770,8 @@
           <div class="vm-thermo-tube">
             <span class="vm-thermo-fill" id="vm-thermo-fill" style="height:0%;" data-pct="${pctVentas}"></span>
           </div>
-          <span class="vm-thermo-marker" style="bottom:${pctMeta}%;"></span>
-          <span class="vm-thermo-marker-label" style="bottom:${pctMeta}%;">Equilibrio<br>$${formatearMoneda(d.equilibrioMensual)}</span>
+          <span class="vm-thermo-marker" id="vm-thermo-marker" style="bottom:${pctMeta}%;"></span>
+          <span class="vm-thermo-marker-label" id="vm-thermo-marker-label" style="bottom:${pctMeta}%;">Equilibrio<br>$${formatearMoneda(d.equilibrioMensual)}</span>
         </div>
         <div class="vm-thermo-info">
           <div><div class="vm-thermo-stat-label">Ventas netas</div><div class="vm-thermo-stat-val">$${formatearMoneda(d.subtotal)}</div></div>
@@ -18786,6 +18786,34 @@
     const afterRender = () => {
       const fill = document.getElementById('vm-thermo-fill');
       const aplicar = () => { if (fill) fill.style.height = `${fill.dataset.pct}%`; };
+      // Bug real (punto 559): con el equilibrio cerca del tope de la
+      // escala (posible hasta ~87% por el margen de 1.15x de escalaMax),
+      // "bottom:X%" + translateY(-50%) empuja la etiqueta de 2 líneas por
+      // ENCIMA del propio borde superior de #resumen-fin-utilidad-body
+      // (overflow:auto) — un overflow nunca puede "scrollear hacia
+      // arriba" más allá de donde empieza su contenido, así que ese
+      // pedazo se recorta en silencio. Fix: medir el alto REAL del tubo y
+      // de la etiqueta ya renderizados (nunca asumir 160px/29px fijos —
+      // sobrevive a un cambio futuro de fuente/CSS) y topar el "bottom"
+      // en PX de marca+etiqueta (juntas, nunca solo una) para que la
+      // etiqueta jamás pueda rebasar el borde, con 6px de colchón.
+      const tuboWrap = document.querySelector('.vm-thermo-tube-wrap');
+      const marcador = document.getElementById('vm-thermo-marker');
+      const etiqueta = document.getElementById('vm-thermo-marker-label');
+      if (tuboWrap && marcador && etiqueta) {
+        const altoTubo = tuboWrap.clientHeight;
+        const altoEtiqueta = etiqueta.offsetHeight;
+        const colchon = 6;
+        // Misma fórmula que calcula el navegador para bottom:Npx +
+        // translateY(-50%): el TOP final de la etiqueta queda en
+        // (altoTubo - N - 1.5×altoEtiqueta) — se despeja N para que ese
+        // top nunca baje de "colchon".
+        const bottomMaxPx = Math.max(0, altoTubo - altoEtiqueta * 1.5 - colchon);
+        const bottomDeseadoPx = (pctMeta / 100) * altoTubo;
+        const bottomFinalPx = Math.min(bottomDeseadoPx, bottomMaxPx);
+        marcador.style.bottom = `${bottomFinalPx}px`;
+        etiqueta.style.bottom = `${bottomFinalPx}px`;
+      }
       if (vmMotionReducido()) { aplicar(); return; }
       requestAnimationFrame(aplicar);
     };

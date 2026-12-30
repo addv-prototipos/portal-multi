@@ -35511,3 +35511,62 @@ activado SOLO por el webhook, borrado limpio. Revertido a producción
 real (confirmado `llaveActivaUltimos4:"lcqh"` + llave pública real de
 reCAPTCHA horneada en el bundle de clarvo-Site). Limpieza de huérfanos.
 `prodDoc.html` actualizado.
+
+## Punto 559 (29 dic 2026, CERRADO) — Bug cosmético: etiqueta "Equilibrio $X" del gráfico Termómetro se recortaba por arriba (Resumen financiero)
+
+Reportado por el usuario con captura: en la gráfica "Utilidad neta del
+mes" → vista "Termómetro", la etiqueta flotante "Equilibrio $X" se veía
+cortada en la parte superior — el usuario señaló que un arreglo previo
+("centrándolo") ya se había intentado y no bastó, pidiendo esta vez una
+solución "definitiva".
+
+**Causa real, diagnosticada con Chrome DevTools (no supuesta)**:
+`#resumen-fin-utilidad-body` tiene `overflow: auto`. La etiqueta se
+posiciona con `bottom:${pctMeta}%` + `transform: translateY(-50%)`
+sobre un tubo de 160px — con el equilibrio en el 72-87% de la escala
+(matemáticamente el rango posible, dado que `escalaMax` siempre tiene
+15% de margen sobre el mayor de ventas/gastos), ese cálculo empuja el
+TOP de la etiqueta de 2 líneas por encima del propio borde superior del
+contenedor. Un `overflow:auto` nunca puede "scrollear hacia arriba" más
+allá de donde empieza su contenido, así que ese pedazo se recorta en
+silencio — reproducido real con los mismos números del reporte (Ventas
+$4,000 / Equilibrio $3,500, pctMeta≈76%) tanto en la tarjeta compacta
+del dashboard como en el modal "Ver en grande".
+
+**Por qué el arreglo anterior no bastó**: centró el tubo horizontalmente
+dentro de su columna (correcto para ese eje), pero la etiqueta seguía
+atada a la posición exacta del marcador en el eje vertical — cualquier
+tenant con el equilibrio en ese 15% superior de la escala lo vuelve a
+sufrir, sin relación con el ancho de pantalla.
+
+**6 propuestas visuales** (Artifact, con los tokens reales de
+`style.css`, ninguno inventado): 1) reservar espacio arriba + límite
+matemático a la posición, 2) etiqueta fija en la columna de
+estadísticas, desacoplada del marcador (recomendada: imposible que se
+recorte sin importar el dato), 3) volteo inteligente tipo tooltip, 4)
+termómetro horizontal (elimina la clase de bug), 5) quitar el
+`overflow:auto` de raíz para este tipo de gráfica, 6) callout fijo con
+línea conectora (patrón BI). El usuario eligió la **Opción 1**.
+
+**Fix implementado** (`frontend/admin.js`, `vmRenderTermometro()`):
+en vez de una fórmula de CSS aproximada (`min(X%, calc(100% - 20px))`,
+que no compensa bien `translateY(-50%)`), se midió el alto REAL del
+tubo y de la etiqueta ya renderizados (`afterRender`, nunca valores
+hardcodeados — sobrevive a un cambio futuro de fuente/CSS) y se topa el
+`bottom` en PX de marcador+etiqueta JUNTOS (nunca solo uno, para que no
+quede un hueco visual entre la línea y su etiqueta) con la fórmula
+exacta: `bottomMaxPx = altoTubo − 1.5×altoEtiqueta − colchón(6px)` —
+despejada de cómo el navegador calcula `bottom:Npx` + `translateY(-50%)`
+para que el TOP final de la etiqueta nunca baje de ese colchón.
+
+**Verificación funcional real** (Docker local, tenant `t1`, venta
+$4,000 + gasto $3,500 sembrados para igualar el reporte exacto):
+confirmado `clipped:false` en la tarjeta compacta Y en "Ver en grande"
+con los números reales del reporte. Caso límite teórico probado
+también (gastos=$3,999 casi exactos a ventas=$4,000, el pctMeta máximo
+posible ≈87%): sigue `clipped:false` — la etiqueta se ve completa en el
+peor escenario matemáticamente posible, no solo en el caso puntual
+reportado. Sin suite de pruebas unitarias de frontend en este proyecto
+(vanilla JS sin build step, confirmado — la verificación funcional real
+es la única disponible para este tipo de cambio). Datos de prueba
+limpiados al cerrar.
