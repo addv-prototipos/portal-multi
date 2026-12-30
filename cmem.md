@@ -2067,6 +2067,31 @@ archivo nuevo), suite completa 1548/1548 sin regresiones. Funcional
 real: SQL vía `curl` directo contra MySQL (t1), clics reales en Chrome
 DevTools MCP (venta con auto-switch, CRM con ambos tipos, Invitar
 abriendo "Crear usuario" prefilled, botones ya con el estilo correcto).
-Datos de prueba limpiados. Sin desplegar a producción, sin commitear
-hasta este punto — pendiente de confirmación de cada paso, mismo
-criterio que los puntos 549-552.
+Datos de prueba limpiados. Commiteado localmente (`f390f95`) con permiso
+explícito del usuario.
+
+## 2026-12-29 — Punto 553 desplegado a producción + fix del smoke-test (punto 554)
+
+Desplegado a clarvo.mx con permiso explícito, runbook completo de
+`VULTR/README-VULTR.md`: backup real, `git archive HEAD` solo de
+backend+frontend, md5sum verificado, modo mantenimiento, rebuild +
+force-recreate, healthy confirmado, código nuevo verificado real en los
+contenedores.
+
+El smoke-test obligatorio falló en el primer intento — no por este
+deploy, sino porque el script (`VULTR/smoke-test-onboarding.js`, nunca
+se commitea, `VULTR/` está en `.gitignore`) seguía esperando el wizard
+viejo de 5 pasos; el punto 543 (22 dic) le agregó un paso nuevo ("¿Cuál
+es el giro de tu negocio?") que nadie había reflejado ahí. Diagnosticado
+con clics reales en Chrome DevTools MCP (no solo leyendo código) hasta
+confirmar el paso exacto, luego corregido el script para elegir "Punto
+de venta genérico" en ese paso nuevo. Segunda corrida: PASÓ — tenant
+activado solo por el webhook real, borrado al terminar. Stripe y
+reCAPTCHA regresados a producción real y confirmados (misma llave de
+antes). Limpieza de huérfanos corrida. Stack final: 7/7 servicios
+healthy, sitio en 200.
+
+Lección para el futuro: si el smoke-test se atora esperando un selector
+de texto que nunca aparece, sospechar primero de un paso nuevo agregado
+al wizard real desde la última vez que se corrió el script — confirmarlo
+con clics reales antes de asumir que el deploy mismo está roto.

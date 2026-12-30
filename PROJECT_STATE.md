@@ -35169,6 +35169,62 @@ temporal del admin `ADMIN` del tenant `t1`, documentada abajo).
 `ADMIN` del tenant `t1` quedó en un valor de prueba conocido
 (`ClaveTestCRM123`, mismo criterio ya usado para `PAN`/tenant `panes`
 en el punto 551) — tenant de desarrollo local, sin relación con
-producción. **Sin desplegar a producción, sin commitear en el momento de
-escribir esto** — pendiente de confirmación explícita del usuario para
-cada paso, mismo criterio que los puntos 549-550-551-552.
+producción. Commiteado localmente (`f390f95`) con permiso explícito del
+usuario.
+
+## Punto 554 (29 dic 2026, CERRADO) — Punto 553 desplegado a producción (clarvo.mx) + fix del smoke-test (paso de giro faltante)
+
+Desplegado con permiso explícito del usuario, runbook completo de
+`VULTR/README-VULTR.md`: backup real de `mysql-primary`+`mysql-control`
+(verificado, 10.3 MB / 5.2 MB) → `git archive HEAD -- backend frontend`
+(solo las 2 carpetas tocadas por el punto 553, `control`/`docker` sin
+cambios) → scp → extracción → `md5sum` idéntico local↔servidor en los 5
+archivos reales tocados → modo mantenimiento activo → rebuild +
+`docker service update --force` de `backend`/`frontend` → healthy
+confirmado → mantenimiento se auto-desactivó solo (`frontend` se
+recreó) → confirmado en vivo que el código nuevo quedó servido (`grep`
+real de `acepta nombre, negocio o celular`/`contactosConocidos` contra
+los contenedores de producción).
+
+**Smoke-test (`VULTR/smoke-test-onboarding.js --borrar`) falló en el
+primer intento** — no por el punto 553 (backend/frontend intactos), sino
+porque el script nunca se actualizó desde el punto 543 (22 dic 2026,
+"paso giro de negocio en el wizard de onboarding"): el wizard pasó de 5
+a 6 pasos, insertando "¿Cuál es el giro de tu negocio?" ENTRE "Datos de
+tu empresa" y "Configura tu panel admin" — el script seguía esperando
+el flujo viejo de 5 pasos y se quedaba esperando un selector que nunca
+iba a aparecer en ese punto. Diagnosticado con clics reales en Chrome
+DevTools MCP (no solo releyendo el script) — se avanzó manualmente el
+wizard real hasta confirmar el paso nuevo exacto ("PASO 3 DE 6") antes
+de tocar el script. Fix: el script ahora espera ese paso, elige "Punto
+de venta genérico" (default neutro, correcto para un tenant de prueba
+sin giro real) y continúa — `VULTR/` está en `.gitignore` (nunca se
+commitea), así que este fix solo vive en disco local y en esta entrada;
+cualquier sesión futura que reciba "el smoke-test nunca llega a
+Configura tu panel admin" debe revisar primero si el wizard real ganó
+otro paso nuevo desde esta fecha, no asumir que el código de
+producción está roto.
+
+Diagnóstico secundario: una verificación manual con el wizard abierto a
+mano dejó un borrador de tenant a medias (`diagnostico-manual-claude`,
+nunca llegó al paso de pago) — confirmado real contra `control_tenants`
+que NO quedó ningún tenant/borrador huérfano (la creación real del
+registro ocurre más adelante en el flujo, no en el paso de "Datos de tu
+empresa").
+
+**Smoke-test real, segunda corrida, PASÓ**: tenant `smoke-test-<ts>`
+activado SOLO por el webhook de Stripe (sin intervención manual, el
+comportamiento exacto que el punto 465 exige verificar), borrado al
+terminar (`baja` + eliminación definitiva, confirmado con el JSON de
+respuesta real de ambas rutas). Stripe y reCAPTCHA se regresaron a
+producción real justo después (mismo criterio del punto 501): Stripe
+`GET` confirma `"modo":"produccion"` con la misma llave real de antes
+(`...lcqh`), reCAPTCHA confirmado con `grep` del bundle de
+`clarvo-site-web` mostrando la llave pública real
+(`6LcxHh0uAAAAAOKMNi4WkKRHpSZFp4uH8qOKyW-6`) de vuelta. Limpieza de
+contenedores huérfanos corrida (`limpieza-docker.sh`). Stack final:
+`docker service ls` — 7/7 servicios reales en 1/1, `login`/sitio en 200.
+
+Archivos temporales de deploy (`VULTR/backup.sh`, `src.tar.gz`,
+`check-tenant.sh`, `debug-fallo.png`) borrados del repo local al
+cerrar — ninguno se commitea (todo dentro de `VULTR/`, gitignored).
