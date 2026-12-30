@@ -2152,3 +2152,52 @@ Revertido a producción real (confirmado llaveActivaUltimos4="lcqh" y
 llave pública real de reCAPTCHA horneada en el bundle de clarvo-Site).
 Limpieza de huérfanos x2. prodDoc.html actualizado. Deploy cerrado sin
 incidentes.
+
+## 2026-12-29/30 — Alta directa de cliente en CRM, Opción D, desplegado a producción (punto 557)
+
+Usuario notó que CRM no tenía forma de dar de alta un cliente sin
+operación previa — el único "alta" era "Invitar" sobre un contacto ya
+derivado de una venta/pedido/portal. Propuesta visual de 4 opciones
+(Artifact); eligió Opción D (modal de 2 pasos: datos básicos → puente
+opcional a "Registrar venta"), con el requisito explícito de nunca pedir
+RFC. El análisis encontró el hueco real: "contacto" en CRM nunca fue una
+fila, era 100% derivado por UNION — un cliente sin ninguna operación no
+existía en ningún lado. Se resolvió con una tabla nueva y pequeña
+(`clientes_directorio`) como 3ra fuente, nunca tocando las 2 existentes.
+`contact_key` sigue el mismo criterio de email-primero que las otras 2
+fuentes, para que una venta futura con ese correo se fusione sola.
+`POST /api/admin/crm/contactos` idempotente por correo. El puente a
+"Registrar venta" reutiliza 100% el buscador de clientes ya existente
+(`seleccionarClienteOrden()`), sin tocar su lógica.
+
+10 tests nuevos (16/16 en crm.test.js, 1560/1560 suite completa).
+Funcional real en Docker/MySQL: alta sin/con correo, puente real a
+Registrar venta con contacto pre-seleccionado, idempotencia por correo
+(mayúsculas incluidas, sin duplicar — verificado por SQL directo),
+validación con foco. Mismo gotcha de siempre: tenant de prueba con
+esquema desincronizado, corregido reinvocando `/internal/activar-tenant`.
+
+Desplegado a `clarvo.mx` con permiso explícito del usuario — mismo
+runbook que el punto 552, más el paso obligatorio de resincronizar
+esquema de tenants activos (`sincronizar-esquema-tenants.sh`, 2/2 OK)
+por tocar `ensureSchema()`. Checksums verificados, código nuevo
+confirmado en vivo, sin incidentes. `control/` no se tocó.
+
+## 2026-12-29/30 — Bug real: venta rechazada para cliente de alta directa de CRM (punto 558)
+
+Usuario reportó con captura: seleccionar un cliente "Sin portal" (dado
+de alta directo en CRM, punto 557) en el buscador de Registrar venta
+y guardar daba "correo no corresponde a ningún cliente conocido" pese
+a que el buscador SÍ lo ofrecía. Causa: el punto 557 agregó
+clientes_directorio como 3ra fuente al buscador, pero la validación de
+guardado (POST /api/admin/ordenes-compra, escrita en el punto 553)
+nunca se actualizó — se quedó con el UNION de solo 2 fuentes. Fix: 4ta
+rama UNION ALL para clientes_directorio (LOWER() porque esa tabla no
+normaliza el email al guardar). Test de regresión que captura el SQL
+real y confirma que menciona la tabla (no solo mockea "encontrado").
+73/73 en ordenes-compra.test.js, suite completa 1561/1561. Verificado
+real reproduciendo el escenario EXACTO del usuario en Docker local:
+alta en CRM con los mismos datos → puente a Registrar venta → cliente
+pre-seleccionado con badge "Sin portal" idéntico a la captura →
+"Guardado con éxito". Solo código, sin cambio de esquema — no necesita
+resincronizar tenants al desplegar. Pendiente autorización para deploy.

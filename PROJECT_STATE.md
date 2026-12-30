@@ -35449,3 +35449,55 @@ corte, `md5sum` verificado, rebuild + `service update --force` de
 esquema de tenants activos** por tocar `ensureSchema()`/`db.js`
 — `VULTR/sincronizar-esquema-tenants.sh` —, confirmado en vivo que el
 código quedó servido).
+
+## Punto 558 (29-30 dic 2026, CERRADO) — Bug real en producción: venta rechazada para un cliente dado de alta directo en CRM (punto 557)
+
+Reportado por el usuario con captura desde `clarvo.mx/admin`: seleccionar
+"Jose Roberto Hernandez Mancilla" (`contacto@nextracking.com.mx`, badge
+"Sin portal") en el buscador de "Cliente ya registrado" de Registrar
+venta, y al guardar: "No se pudo registrar la venta — Ese correo no
+corresponde a ningún cliente conocido". El contacto SÍ era real y
+seleccionable — el candado de guardado estaba desalineado con lo que el
+buscador ya ofrecía.
+
+**Causa real**: el punto 557 agregó `clientes_directorio` como 3ra
+fuente de "contacto conocido" (alta directa desde CRM, sin venta/pedido
+previo ni portal) — `contactosConocidos.js` (el buscador) ya la incluye
+desde ese punto, pero la validación de guardado en
+`POST /api/admin/ordenes-compra` (escrita en el punto 553, antes de que
+`clientes_directorio` existiera) se quedó con el UNION de solo 2 fuentes
+(`ordenes_compra`/`pedidos`) + `usuarios` — nunca se actualizó cuando el
+punto 557 agregó la 3ra. Confirmado real: solo Ventas tiene este candado
+(`validarDatosPedido()` de Pedidos no lo tiene), así que el bug era
+exclusivo de Registrar venta, para cualquier giro (la query no depende
+de `modo_venta`).
+
+**Fix** (`backend/server.js`, ~línea 8884): 4ta rama
+`UNION ALL SELECT 1 FROM clientes_directorio WHERE LOWER(email) =
+LOWER(?) AND eliminado_en IS NULL` — `LOWER()` explícito porque
+`clientes_directorio.email` se guarda tal cual lo captura el modal
+"Nuevo cliente" (sin normalizar a minúsculas), a diferencia de las otras
+2 fuentes.
+
+**Pruebas**: nuevo test en `ordenes-compra.test.js` que NO solo mockea
+"encontrado:1" (eso pasaría aunque la 4ta rama desapareciera) — captura
+el texto real de la query y confirma que menciona `clientes_directorio`,
+candado de regresión real contra el mismo bug-shape. 73/73 en ese
+archivo (antes 72), suite completa 1561/1561.
+
+**Verificación funcional real, reproduciendo el escenario EXACTO del
+reporte** (Docker local, tenant `t1`): "+ Nuevo cliente" en CRM con los
+mismos datos (`Jose Roberto Hernandez Mancilla`,
+`contacto@nextracking.com.mx`, `5586491565`) → puente real a "Registrar
+venta" → producto de prueba agregado → "Cliente ya registrado" con el
+contacto ya pre-seleccionado (chip "Sin portal" idéntico a la captura
+del usuario) → "Registrar venta" → **"Guardado con éxito"**, sin error.
+(Encontrado de paso, mismo gotcha de siempre: `t1` tenía el esquema
+desactualizado, sin `clientes_directorio` — resincronizado con
+`/internal/activar-tenant/t1` antes de la prueba.) Datos de prueba
+(venta, producto, contacto de directorio) borrados al cerrar.
+
+Pendiente: desplegar a producción con autorización explícita del
+usuario — este fix es solo código (`server.js`), sin cambio de esquema,
+así que NO requiere reinvocar `sincronizar-esquema-tenants.sh` (ya
+corrido para el punto 557).

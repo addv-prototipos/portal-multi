@@ -377,6 +377,34 @@ describe('Admin: Ventas (ordenes_compra) — correo opcional + reenviar/asignar'
       expect(res.status).toBe(201);
     });
 
+    // Bug real en producción (punto 558): el punto 557 agregó
+    // clientes_directorio como 3ra fuente de "contacto conocido" (alta
+    // directa desde CRM, sin venta/pedido previo) — el buscador de
+    // Ventas ya la ofrecía, pero esta validación se quedó en solo 2
+    // fuentes (ordenes_compra/pedidos) y rechazaba la venta igual.
+    // Candado de regresión: no basta con mockear "encontrado:1" (ya
+    // pasaría aunque la 3ra fuente desapareciera del SQL) — se captura
+    // el texto real de la query para confirmar que menciona la tabla.
+    test('punto 558: "cliente ya registrado" también reconoce un alta directa de CRM (clientes_directorio)', async () => {
+      const { usuario, password } = mockUsuarioAdministrativo('administrador');
+      let sqlValidacion = null;
+      pool.query.mockImplementation((sql) => {
+        const s = String(sql);
+        if (s.includes('AS encontrado')) { sqlValidacion = s; return Promise.resolve([[{ encontrado: 1 }]]); }
+        if (s.includes('INSERT INTO ordenes_compra')) return Promise.resolve([{ insertId: 14, affectedRows: 1 }]);
+        if (s.includes('UPDATE ordenes_compra SET numero_compra')) return Promise.resolve([{ affectedRows: 1 }]);
+        return Promise.resolve([[]]);
+      });
+
+      const res = await request(app)
+        .post('/api/admin/ordenes-compra')
+        .auth(usuario, password)
+        .send({ concepto: '1 x Producto ($10.00 c/u)', cantidad: 10, email: 'alta-directa-crm@ejemplo.com' });
+
+      expect(res.status).toBe(201);
+      expect(sqlValidacion).toMatch(/clientes_directorio/);
+    });
+
     test('Cuentas por cobrar (punto 138): venta pendiente con vencimiento futuro — 201', async () => {
       const { usuario, password } = mockUsuarioAdministrativo('administrador');
       pool.query.mockResolvedValueOnce([[]]); // getConfiguracionGlobal -> defaults

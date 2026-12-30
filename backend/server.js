@@ -8873,13 +8873,20 @@ app.post(
       // ordenes_compra en db.js, no guarda RFC/nombre, así que no hay
       // ningún otro dato que depender de una cuenta existente). "Cliente ya
       // registrado" ahora exige que el correo pertenezca a un CONTACTO
-      // CONOCIDO — cuenta real del portal (perfil 'cliente' en `usuarios`)
-      // O un contacto capturado antes sin cuenta (`ordenes_compra`/
-      // `pedidos`, ver contactosConocidos.js) — el buscador del frontend ya
-      // solo ofrece ambos tipos, nunca un correo tecleado a mano; esto
-      // revalida del lado del servidor por si acaso (nunca se confía solo
-      // en lo que mande el navegador). Ya NO exige constancia de situación
-      // fiscal subida (decisión del usuario, punto 377).
+      // CONOCIDO — cuenta real del portal (perfil 'cliente' en `usuarios`),
+      // un contacto capturado antes sin cuenta (`ordenes_compra`/`pedidos`)
+      // O un alta directa desde CRM (`clientes_directorio`, punto 557) —
+      // ver contactosConocidos.js, las 3 son exactamente las 3 fuentes que
+      // el buscador del frontend ya ofrece. Bug real en producción (punto
+      // 558): esta lista se quedó en 2 fuentes cuando el punto 557 agregó
+      // la 3ra — un cliente dado de alta directo en CRM (sin portal, sin
+      // venta/pedido previo) se podía BUSCAR Y SELECCIONAR en el buscador
+      // pero la venta se rechazaba igual con "correo no corresponde a
+      // ningún cliente conocido". El buscador del frontend ya solo ofrece
+      // estos 3 tipos, nunca un correo tecleado a mano; esto revalida del
+      // lado del servidor por si acaso (nunca se confía solo en lo que
+      // mande el navegador). Ya NO exige constancia de situación fiscal
+      // subida (decisión del usuario, punto 377).
       if (!body.es_cliente_nuevo) {
         const [coincidencias] = await pool.query(
           `SELECT 1 AS encontrado FROM usuarios WHERE email = ? AND perfil = 'cliente'
@@ -8887,8 +8894,10 @@ app.post(
            SELECT 1 FROM ordenes_compra WHERE email = ? AND eliminado_en IS NULL
            UNION ALL
            SELECT 1 FROM pedidos WHERE email = ? AND eliminado_en IS NULL
+           UNION ALL
+           SELECT 1 FROM clientes_directorio WHERE LOWER(email) = LOWER(?) AND eliminado_en IS NULL
            LIMIT 1`,
-          [email, email, email]
+          [email, email, email, email]
         );
         if (coincidencias.length === 0) {
           return res.status(400).json({
