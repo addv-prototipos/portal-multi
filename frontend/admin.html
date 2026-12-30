@@ -3755,15 +3755,18 @@
           </svg>
         </button>
         <div class="admin-config-body" id="giro-config-body" hidden>
-          <p class="panel-subtitle">Así se adapta "Registrar venta" a tu negocio — lo puedes cambiar cuando quieras.</p>
+          <p class="panel-subtitle">Así se adapta "Registrar venta" a tu negocio — explora cada giro y pruébalo antes de aplicar el cambio.</p>
           <div class="micuenta-empresa-grid">
             <div>
               <span class="micuenta-empresa-label">Modo actual</span>
               <p class="micuenta-empresa-valor" id="config-giro-nombre">—</p>
             </div>
           </div>
+          <div class="giro-picker-grid" id="giro-picker-grid"></div>
+          <div class="giro-picker-preview" id="giro-picker-preview"></div>
           <div class="btn-row">
-            <button type="button" class="btn btn-secondary" id="btn-config-giro-cambiar">Cambiar giro</button>
+            <button type="button" class="btn btn-secondary" id="btn-giro-picker-probar">Probar interactivo</button>
+            <button type="button" class="btn btn-primary" id="btn-giro-picker-aplicar">Aplicar este giro</button>
           </div>
         </div>
       </section>
@@ -6106,6 +6109,23 @@
     </div>
   </div>
 
+  <!-- Picker de "Giro de negocio" (Configuraciones): "Probar interactivo"
+       abre un mock de "Registrar venta" ajustado al giro que se está
+       explorando — nunca llama a la API, nada se guarda. Se dispara desde
+       DENTRO del modal de Configuraciones ya abierto, mismo motivo que
+       #confirm-modal-overlay/#scanner-modal-overlay (z-index:70, ver
+       style.css). -->
+  <div class="modal-overlay" id="giro-sandbox-modal-overlay" hidden>
+    <div class="modal giro-sandbox-modal" role="dialog" aria-modal="true" aria-labelledby="giro-sandbox-titulo">
+      <div class="ticket-modal-header">
+        <h2 id="giro-sandbox-titulo">Modo prueba — nada se guarda</h2>
+        <button type="button" class="btn-icon" id="btn-giro-sandbox-cerrar" aria-label="Cerrar"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+      </div>
+      <p class="field-hint" id="giro-sandbox-subtitulo"></p>
+      <div id="giro-sandbox-body"></div>
+    </div>
+  </div>
+
   <!-- Gate de Términos y Condiciones (punto en curso, Propuesta 1 — scroll
        obligatorio): la cuenta raíz debe desplazar el documento hasta el
        final antes de poder marcar la casilla y aceptar — sin botón de
@@ -6452,9 +6472,20 @@
               <span>Clarvo no timbra ni certifica facturas — solo almacena y entrega el archivo que subas. Verifica que sea el comprobante real, ya timbrado ante el SAT, antes de continuar.</span>
             </div>
 
-            <label for="ticket-modal-factura-input" id="label-ticket-modal-factura-input">Subir factura</label>
+            <label id="label-ticket-modal-factura-input">Subir factura</label>
             <p class="ticket-modal-factura-hint" id="ticket-modal-factura-hint">Solo se acepta un archivo <strong>.zip</strong> que contenga, adentro, tanto el <strong>PDF</strong> como el <strong>XML</strong> de la factura — si falta alguno de los dos, se rechaza. Al subirlo correctamente, el ticket se marca automáticamente como "Listo".</p>
-            <input type="file" id="ticket-modal-factura-input" accept=".zip" />
+            <div class="dropzone" id="ticket-factura-dropzone" tabindex="0" role="button" aria-label="Subir factura: ZIP con PDF y XML">
+              <input type="file" id="ticket-modal-factura-input" accept=".zip" hidden />
+              <div class="dropzone-content" id="ticket-factura-empty">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M14 2v6h6" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+                <p><strong>Arrastra el ZIP</strong> o haz clic para seleccionar</p>
+              </div>
+              <div class="dropzone-file" id="ticket-factura-file" hidden>
+                <span class="file-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M14 2v6h6" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></span>
+                <div class="file-info"><p class="file-name" id="ticket-factura-file-name"></p><p class="file-size" id="ticket-factura-file-size"></p></div>
+                <button type="button" class="btn-icon" id="ticket-factura-btn-remove" aria-label="Quitar archivo"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+              </div>
+            </div>
             <button type="button" class="btn btn-primary btn-block" id="btn-ticket-subir-factura">
               <span id="btn-ticket-subir-factura-label">Subir factura y marcar como listo</span>
             </button>
@@ -6909,8 +6940,19 @@
           </div>
           <div id="gastos-modal-comprobante-wrap" hidden>
             <div class="field">
-              <label for="gastos-modal-comprobante">Comprobante (opcional)</label>
-              <input type="file" id="gastos-modal-comprobante" accept=".pdf,.zip,application/pdf,application/zip" />
+              <label>Comprobante (opcional)</label>
+              <div class="dropzone" id="gastos-comprobante-dropzone" tabindex="0" role="button" aria-label="Subir comprobante: PDF o ZIP con el CFDI">
+                <input type="file" id="gastos-modal-comprobante" accept=".pdf,.zip,application/pdf,application/zip" hidden />
+                <div class="dropzone-content" id="gastos-comprobante-empty">
+                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M14 2v6h6" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+                  <p><strong>Arrastra tu comprobante</strong> o haz clic para seleccionar</p>
+                </div>
+                <div class="dropzone-file" id="gastos-comprobante-file" hidden>
+                  <span class="file-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M14 2v6h6" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></span>
+                  <div class="file-info"><p class="file-name" id="gastos-comprobante-file-name"></p><p class="file-size" id="gastos-comprobante-file-size"></p></div>
+                  <button type="button" class="btn-icon" id="gastos-comprobante-btn-remove" aria-label="Quitar archivo"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+                </div>
+              </div>
               <p class="field-hint">PDF de la factura, o ZIP con el PDF + XML del CFDI.</p>
               <p class="field-error" id="error-gastos-modal-comprobante" role="alert"></p>
             </div>
@@ -7451,8 +7493,19 @@
             </select>
           </div>
           <div class="field">
-            <label for="inv-import-archivo">Archivo (CSV, XLSX o XLS)</label>
-            <input type="file" id="inv-import-archivo" accept=".csv,.xlsx,.xls" />
+            <label>Archivo (CSV, XLSX o XLS)</label>
+            <div class="dropzone" id="inv-import-dropzone" tabindex="0" role="button" aria-label="Subir archivo de inventario: CSV, XLSX o XLS">
+              <input type="file" id="inv-import-archivo" accept=".csv,.xlsx,.xls" hidden />
+              <div class="dropzone-content" id="inv-import-empty">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M14 2v6h6" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+                <p><strong>Arrastra tu archivo</strong> o haz clic para seleccionar</p>
+              </div>
+              <div class="dropzone-file" id="inv-import-file" hidden>
+                <span class="file-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M14 2v6h6" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></span>
+                <div class="file-info"><p class="file-name" id="inv-import-file-name"></p><p class="file-size" id="inv-import-file-size"></p></div>
+                <button type="button" class="btn-icon" id="inv-import-btn-remove" aria-label="Quitar archivo"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+              </div>
+            </div>
           </div>
         </div>
 

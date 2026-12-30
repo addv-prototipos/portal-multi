@@ -2232,3 +2232,32 @@ números del reporte Y con el peor caso teórico (break-even casi
 exacto) — clipped:false en ambos. Sin suite de tests frontend en este
 proyecto (vanilla sin build); verificación funcional real es la única
 disponible. Pendiente: commitear y, si se autoriza, desplegar.
+
+## 2026-12-29/30 — Picker de "Giro de negocio" con preview + Probar interactivo (Opción 1, pendiente de numerar)
+
+Implementada la Opción 1 aprobada (de 4 propuestas en Artifact):
+reemplazó el botón único "Cambiar giro" (saltaba a Soporte) por una
+galería de las 9 tarjetas reales (SOPORTE_GIROS) + acordeón de preview
+debajo (campos reales por giro: receta en Farmacia, colaborador en
+Salón, anticipo en Eventos, compatibilidad vehicular en Refaccionaria,
+lotes/peso en Materia prima — tomados del admin.js real, reusando
+.field/.view-toggle, nunca un sistema de clases nuevo). "Probar
+interactivo" abre un sandbox nested (z-index:70, mismo criterio que
+#confirm-modal-overlay/#scanner-modal-overlay) con los mismos campos,
+editable, sin ninguna llamada a la API. "Aplicar este giro" reusa el
+flujo real `manejarCambioGiroDesdeChip()` (refactorizado con
+callbacks opcionales onExito/onError para no duplicar lógica entre
+Soporte y este picker) — cierra Configuraciones y dispara el MISMO
+asistente real (impacto → directo o wizard completo). Verificado real
+en Docker: grid funciona, preview cambia, sandbox abre/cierra sobre el
+modal padre, "Aplicar" SÍ abrió el asistente real (incluso detectó un
+candado real de archivo pendiente de una prueba anterior) — cancelado
+sin ejecutar el cambio real. tenantModoVenta confirmado sin cambios
+tras cancelar.
+
+**Pendiente**: numerar y agregar a PROJECT_STATE.md — otra sesión
+concurrente está escribiendo ahí mismo (puntos 560-561, feature de
+correo de ticket + dropzones), así que no se tocó ese archivo este
+turno para no mezclar commits de 2 sesiones distintas. Commiteados
+solo los archivos propios (admin.css/admin.html/admin.js/style.css +
+este archivo). Siguiente punto libre cuando se pueda escribir: 562.

@@ -921,6 +921,12 @@ a.btn {
 #control-confirm-modal-overlay {
   z-index: 70;
 }
+/* Mismo motivo, variante "Giro de negocio" (punto 560): "Probar
+   interactivo" se dispara desde DENTRO del modal de Configuraciones ya
+   abierto. */
+#giro-sandbox-modal-overlay {
+  z-index: 70;
+}
 
 .modal {
   background: var(--color-surface);

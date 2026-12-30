@@ -427,7 +427,14 @@
     configSuscripcionReactivarWrap: document.getElementById('config-suscripcion-reactivar-wrap'),
     btnConfigReactivarSuscripcion: document.getElementById('btn-config-reactivar-suscripcion'),
     configGiroNombre: document.getElementById('config-giro-nombre'),
-    btnConfigGiroCambiar: document.getElementById('btn-config-giro-cambiar'),
+    giroPickerGrid: document.getElementById('giro-picker-grid'),
+    giroPickerPreview: document.getElementById('giro-picker-preview'),
+    btnGiroPickerProbar: document.getElementById('btn-giro-picker-probar'),
+    btnGiroPickerAplicar: document.getElementById('btn-giro-picker-aplicar'),
+    giroSandboxModalOverlay: document.getElementById('giro-sandbox-modal-overlay'),
+    giroSandboxSubtitulo: document.getElementById('giro-sandbox-subtitulo'),
+    giroSandboxBody: document.getElementById('giro-sandbox-body'),
+    btnGiroSandboxCerrar: document.getElementById('btn-giro-sandbox-cerrar'),
     // Aviso "te quedan N días" — 3 días o menos antes del corte con la
     // suscripción marcada para cancelar.
     suscripcionPorVencerOverlay: document.getElementById('suscripcion-por-vencer-overlay'),
@@ -687,6 +694,12 @@
     btnTicketDescargarFactura: document.getElementById('btn-ticket-descargar-factura'),
     labelTicketModalFacturaInput: document.getElementById('label-ticket-modal-factura-input'),
     ticketModalFacturaInput: document.getElementById('ticket-modal-factura-input'),
+    ticketFacturaDropzone: document.getElementById('ticket-factura-dropzone'),
+    ticketFacturaEmpty: document.getElementById('ticket-factura-empty'),
+    ticketFacturaFile: document.getElementById('ticket-factura-file'),
+    ticketFacturaFileName: document.getElementById('ticket-factura-file-name'),
+    ticketFacturaFileSize: document.getElementById('ticket-factura-file-size'),
+    ticketFacturaBtnRemove: document.getElementById('ticket-factura-btn-remove'),
     btnTicketSubirFactura: document.getElementById('btn-ticket-subir-factura'),
     btnTicketSubirFacturaLabel: document.getElementById('btn-ticket-subir-factura-label'),
     ticketModalMontoFactura: document.getElementById('ticket-modal-monto-factura'),
@@ -1375,6 +1388,12 @@
     btnInvImportPlantillaXlsx: document.getElementById('btn-inv-import-plantilla-xlsx'),
     invImportPreset: document.getElementById('inv-import-preset'),
     invImportArchivo: document.getElementById('inv-import-archivo'),
+    invImportDropzone: document.getElementById('inv-import-dropzone'),
+    invImportEmpty: document.getElementById('inv-import-empty'),
+    invImportFile: document.getElementById('inv-import-file'),
+    invImportFileName: document.getElementById('inv-import-file-name'),
+    invImportFileSize: document.getElementById('inv-import-file-size'),
+    invImportBtnRemove: document.getElementById('inv-import-btn-remove'),
     invImportHojaField: document.getElementById('inv-import-hoja-field'),
     invImportHojaSelect: document.getElementById('inv-import-hoja-select'),
     invImportInfoArchivo: document.getElementById('inv-import-info-archivo'),
@@ -1499,6 +1518,12 @@
     gastosModalFacturaHint: document.getElementById('gastos-modal-factura-hint'),
     gastosModalComprobanteWrap: document.getElementById('gastos-modal-comprobante-wrap'),
     gastosModalComprobante: document.getElementById('gastos-modal-comprobante'),
+    gastosComprobanteDropzone: document.getElementById('gastos-comprobante-dropzone'),
+    gastosComprobanteEmpty: document.getElementById('gastos-comprobante-empty'),
+    gastosComprobanteFile: document.getElementById('gastos-comprobante-file'),
+    gastosComprobanteFileName: document.getElementById('gastos-comprobante-file-name'),
+    gastosComprobanteFileSize: document.getElementById('gastos-comprobante-file-size'),
+    gastosComprobanteBtnRemove: document.getElementById('gastos-comprobante-btn-remove'),
     gastosModalRecurrente: document.getElementById('gastos-modal-recurrente'),
     gastosModalNotas: document.getElementById('gastos-modal-notas'),
     gastosModalErrorGeneral: document.getElementById('gastos-modal-error-general'),
@@ -2891,6 +2916,61 @@
   // de órdenes registradas.
   function formatearMoneda(valor) {
     return Number(valor).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function formatBytesSimpleDropzone(b) {
+    if (b < 1024) return `${b} B`;
+    if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+    return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  // Wiring genérico del patrón `.dropzone` + `.dropzone-file` ya usado en
+  // el sitio (ver login.html:registro-csf-dropzone) — reemplaza el
+  // selector de archivo nativo (sin marca) en 3 lugares de admin.js
+  // (Gastos→Comprobante, Gestión de facturas→ZIP, Inventarios→Importar).
+  // No sube nada por sí sola: al soltar un archivo lo inyecta en el
+  // `<input type="file">` real vía DataTransfer, para que el código de
+  // guardado existente — que ya lee `input.files[0]` en cada uno de los
+  // 3 submits — siga funcionando sin ningún cambio. `input.files` nunca
+  // dispara 'change' al asignarse por JS, así que drop y selección por
+  // clic no se duplican entre sí.
+  function wireDropzoneArchivo({ dropzone, input, contentEmpty, contentFile, fileName, fileSize, btnRemove }) {
+    if (!dropzone || !input) return { limpiar: () => {} };
+    function mostrarArchivo(archivo) {
+      if (fileName) fileName.textContent = archivo.name;
+      if (fileSize) fileSize.textContent = formatBytesSimpleDropzone(archivo.size);
+      if (contentEmpty) contentEmpty.hidden = true;
+      if (contentFile) contentFile.hidden = false;
+    }
+    function limpiar() {
+      input.value = '';
+      if (contentFile) contentFile.hidden = true;
+      if (contentEmpty) contentEmpty.hidden = false;
+    }
+    dropzone.addEventListener('click', () => input.click());
+    dropzone.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); }
+    });
+    ['dragover', 'dragenter'].forEach((evt) => {
+      dropzone.addEventListener(evt, (e) => { e.preventDefault(); dropzone.classList.add('is-dragover'); });
+    });
+    ['dragleave', 'drop'].forEach((evt) => {
+      dropzone.addEventListener(evt, (e) => { e.preventDefault(); dropzone.classList.remove('is-dragover'); });
+    });
+    dropzone.addEventListener('drop', (e) => {
+      const archivo = e.dataTransfer.files && e.dataTransfer.files[0];
+      if (!archivo) return;
+      const dt = new DataTransfer();
+      dt.items.add(archivo);
+      input.files = dt.files;
+      mostrarArchivo(archivo);
+    });
+    input.addEventListener('change', () => {
+      const archivo = input.files && input.files[0];
+      if (archivo) mostrarArchivo(archivo);
+    });
+    if (btnRemove) btnRemove.addEventListener('click', (e) => { e.stopPropagation(); limpiar(); });
+    return { limpiar };
   }
 
   // Cifra compacta ($12.4k / $1.2M) para las etiquetas dentro de las
@@ -5817,6 +5897,40 @@
     });
   }
   if (els.btnTicketLogoQuitar) els.btnTicketLogoQuitar.addEventListener('click', quitarLogoTicket);
+
+  // Dropzones con marca Clarvo (reemplazan el selector nativo sin
+  // estilo) en los 3 lugares de admin.js que lo tenían: Gastos →
+  // Comprobante, Gestión de facturas → Subir factura ZIP, Inventarios →
+  // Importar archivo. `limpiar()` de cada una se reusa en los resets ya
+  // existentes de cada modal/paso (ver más abajo), para que la UI vuelva
+  // al estado vacío junto con `input.value = ''`.
+  const dropzoneGastosComprobante = wireDropzoneArchivo({
+    dropzone: els.gastosComprobanteDropzone,
+    input: els.gastosModalComprobante,
+    contentEmpty: els.gastosComprobanteEmpty,
+    contentFile: els.gastosComprobanteFile,
+    fileName: els.gastosComprobanteFileName,
+    fileSize: els.gastosComprobanteFileSize,
+    btnRemove: els.gastosComprobanteBtnRemove,
+  });
+  const dropzoneTicketFactura = wireDropzoneArchivo({
+    dropzone: els.ticketFacturaDropzone,
+    input: els.ticketModalFacturaInput,
+    contentEmpty: els.ticketFacturaEmpty,
+    contentFile: els.ticketFacturaFile,
+    fileName: els.ticketFacturaFileName,
+    fileSize: els.ticketFacturaFileSize,
+    btnRemove: els.ticketFacturaBtnRemove,
+  });
+  const dropzoneInvImport = wireDropzoneArchivo({
+    dropzone: els.invImportDropzone,
+    input: els.invImportArchivo,
+    contentEmpty: els.invImportEmpty,
+    contentFile: els.invImportFile,
+    fileName: els.invImportFileName,
+    fileSize: els.invImportFileSize,
+    btnRemove: els.invImportBtnRemove,
+  });
 
   if (els.ticketAnchoPapelToggle) {
     els.ticketAnchoPapelToggle.querySelectorAll('.view-toggle-btn').forEach((btn) => {
@@ -9202,7 +9316,13 @@
   // GET .../impacto nunca escribe nada — es seguro llamarlo siempre.
   let cambioGiroContexto = null;
 
-  async function cambiarModoVentaDirecto(giro) {
+  // `opts.onExito`/`opts.onError` son opcionales — sin ellos, el
+  // feedback sigue cayendo en el panel de Soporte (único caller
+  // original, el selector de giro del chat). El picker de "Giro de
+  // negocio" en Configuraciones (punto 560) pasa sus propios callbacks
+  // con showToast() en vez de mensajes de chat — misma lógica real,
+  // nunca duplicada, solo cambia dónde se muestra el resultado.
+  async function cambiarModoVentaDirecto(giro, opts = {}) {
     const authHeader = getAuthHeader();
     try {
       const res = await fetch(`${API_BASE}/admin/mi-cuenta/modo-venta`, {
@@ -9212,21 +9332,28 @@
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        soporteAgregarMensaje('bot', `<p>No se pudo actualizar: ${soporteEscape(data.error || 'intenta de nuevo.')}</p>`);
+        const mensaje = data.error || 'intenta de nuevo.';
+        if (opts.onError) opts.onError(mensaje);
+        else soporteAgregarMensaje('bot', `<p>No se pudo actualizar: ${soporteEscape(mensaje)}</p>`);
         return;
       }
       tenantModoVenta = giro.valor;
       aplicarVisibilidadInventarioEnVentas();
-      soporteAgregarMensaje(
-        'bot',
-        `<p>Listo — "Registrar venta" ya quedó en modo "${soporteEscape(giro.etiqueta)}". Ábrelo para verlo.</p>`
-      );
+      if (opts.onExito) opts.onExito(giro);
+      else {
+        soporteAgregarMensaje(
+          'bot',
+          `<p>Listo — "Registrar venta" ya quedó en modo "${soporteEscape(giro.etiqueta)}". Ábrelo para verlo.</p>`
+        );
+      }
     } catch (err) {
-      soporteAgregarMensaje('bot', '<p>No se pudo conectar con el servidor. Intenta de nuevo.</p>');
+      const mensaje = 'No se pudo conectar con el servidor. Intenta de nuevo.';
+      if (opts.onError) opts.onError(mensaje);
+      else soporteAgregarMensaje('bot', `<p>${mensaje}</p>`);
     }
   }
 
-  async function manejarCambioGiroDesdeChip(giro) {
+  async function manejarCambioGiroDesdeChip(giro, opts = {}) {
     const authHeader = getAuthHeader();
     let evaluacion;
     try {
@@ -9237,12 +9364,14 @@
       evaluacion = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(evaluacion.error || 'No se pudo revisar el impacto del cambio.');
     } catch (err) {
-      soporteAgregarMensaje('bot', `<p>${soporteEscape(err.message || 'No se pudo conectar con el servidor.')}</p>`);
+      const mensaje = err.message || 'No se pudo conectar con el servidor.';
+      if (opts.onError) opts.onError(mensaje);
+      else soporteAgregarMensaje('bot', `<p>${soporteEscape(mensaje)}</p>`);
       return;
     }
 
     if (!evaluacion.disparaCambio) {
-      await cambiarModoVentaDirecto(giro);
+      await cambiarModoVentaDirecto(giro, opts);
       return;
     }
 
@@ -13426,7 +13555,7 @@
     }
     els.ticketModalNotas.value = ticket.notas_admin || '';
     els.ticketModalEstatusSelect.value = ticket.estatus === 'listo' ? 'listo' : ticket.estatus;
-    els.ticketModalFacturaInput.value = '';
+    dropzoneTicketFactura.limpiar();
 
     // Monto facturado (punto: negocios "solo facturas", sin venta que
     // verificar) — leído del XML al subir la factura, o capturado a mano
@@ -14639,6 +14768,7 @@
     if (esSalon) cargarColaboradoresOrden();
     aplicarBannerGiroInventarios();
     aplicarGiroConfigCard();
+    giroPickerInicializar();
   }
 
   // Artifact "¿Dónde cambiar el giro?" opción 5 ("Banner espejo en
@@ -14686,20 +14816,169 @@
     const giro = SOPORTE_GIROS.find((g) => g.valor === tenantModoVenta);
     els.configGiroNombre.textContent = giro ? giro.etiqueta : tenantModoVenta;
   }
-  if (els.btnConfigGiroCambiar) {
-    els.btnConfigGiroCambiar.addEventListener('click', (e) => {
-      // El modal de Configuraciones es un overlay propio — el panel de
-      // soporte vive anclado al header, detrás de ese overlay, así que
-      // hay que cerrar Configuraciones primero (mismo criterio que
-      // cualquier acción que mande a otra superficie fuera del modal).
-      // `stopPropagation` es obligatorio — mismo bug/fix ya documentado
-      // en el banner de Inventarios (punto 542): sin esto, el listener
-      // global `document.addEventListener('click', () => soporteCerrarPanel())`
-      // cierra el panel en el mismo tick en que se acaba de abrir.
-      e.stopPropagation();
+  // Picker de "Giro de negocio" en Configuraciones (punto 560, pedido
+  // explícito del usuario con propuesta visual aprobada — Opción 1,
+  // "galería con acordeón"): reemplaza el botón único "Cambiar giro"
+  // (que saltaba al panel de Soporte) por una galería de los 9 giros
+  // con vista previa de "Registrar venta" debajo, un sandbox de
+  // "Probar interactivo" (nunca llama a la API) y "Aplicar este giro",
+  // que dispara el MISMO flujo real de siempre
+  // (manejarCambioGiroDesdeChip → impacto → directo o asistente
+  // completo) — nunca un segundo camino de cambio de giro.
+  const GIRO_PICKER_ICONOS = {
+    producto: '<path d="M21 8V7l-3-4H6L3 7v1M3 8h18v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8ZM3 8l3-4h12l3 4M12 12v5M9 14.5 15 9.5"/>',
+    servicio: '<path d="M14.7 6.3a4 4 0 1 0-5.4 5.4l-6 6a1.5 1.5 0 1 0 2 2l6-6a4 4 0 0 0 5.4-5.4Z"/>',
+    farmacia: '<path d="M12 7v10M7 12h10"/><rect x="3" y="3" width="18" height="18" rx="3"/>',
+    abarrotes: '<circle cx="9" cy="20" r="1.3"/><circle cx="18" cy="20" r="1.3"/><path d="M3 4h2l2.4 12.2a2 2 0 0 0 2 1.6h7.8a2 2 0 0 0 2-1.6L21 8H6"/>',
+    eventos: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
+    salon: '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M8.5 7.5 20 19M20 5 8.5 16.5"/>',
+    bebidas: '<path d="M6 3h11l-1 14a3 3 0 0 1-3 2.6H10A3 3 0 0 1 7 17L6 3Z"/><path d="M17 7h2a2.5 2.5 0 0 1 0 5h-2.3"/>',
+    refaccionaria: '<path d="M14.7 6.3a4 4 0 1 0-5.4 5.4l-6 6a1.5 1.5 0 1 0 2 2l6-6a4 4 0 0 0 5.4-5.4Z"/>',
+    materiaprima: '<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5M3 18l9 5 9-5"/>',
+  };
+  function giroPickerIconoSvg(valor) {
+    const path = GIRO_PICKER_ICONOS[valor] || GIRO_PICKER_ICONOS.producto;
+    return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+  }
+  // Campos ÚNICOS de "Registrar venta" por giro — los genéricos
+  // (producto/cantidad/cliente/método de pago) ya están en TODOS, aquí
+  // solo lo que cambia según tenantModoVenta en el admin.js real (ver
+  // requiere_receta, vendido_por_peso, orden-salon-colaborador,
+  // orden-eventos-anticipo, orden-bebida-variante, compatibilidad
+  // vehicular). Vista previa, nunca el formulario real: sin ids que
+  // choquen con los de Registrar venta, sin ninguna llamada a la API.
+  function giroPickerCamposMock(valor) {
+    const mapa = {
+      producto: `<p class="field-hint" style="margin:0;">Formulario estándar — sin campos adicionales para este giro.</p>`,
+      servicio: `<div class="field"><label>Duración estimada</label><input type="text" value="45 min"></div>
+        <p class="field-hint" style="margin:0;">No descuenta existencia — este giro no usa inventario físico.</p>`,
+      farmacia: `<div class="field"><label>¿Requiere receta?</label>
+          <div class="view-toggle" role="tablist">
+            <button type="button" class="view-toggle-btn giro-picker-toggle-btn is-active" role="tab">Sí</button>
+            <button type="button" class="view-toggle-btn giro-picker-toggle-btn" role="tab">No</button>
+          </div></div>
+        <p class="field-hint" style="margin:0;">Con "Sí", Ventas pide adjuntar foto de la receta antes de vender.</p>`,
+      abarrotes: `<div class="field"><label>Peso (kg)</label><input type="text" value="0.850"></div>
+        <div class="field"><label>Pago en efectivo — con cuánto paga el cliente</label><input type="text" value="$100.00"></div>`,
+      eventos: `<div class="field"><label>Monto del anticipo</label><input type="text" value="$1,500.00"></div>
+        <div class="field"><label>Estado de pago</label>
+          <div class="view-toggle" role="tablist">
+            <button type="button" class="view-toggle-btn giro-picker-toggle-btn" role="tab">Pagada</button>
+            <button type="button" class="view-toggle-btn giro-picker-toggle-btn is-active" role="tab">Pendiente (apartado)</button>
+          </div></div>`,
+      salon: `<div class="field"><label>Atendido por</label><input type="text" value="Karla M. — Color y mechas"></div>
+        <div class="field"><label>Duración</label><input type="text" value="1h 20min"></div>`,
+      bebidas: `<div class="field"><label>Variante (opcional)</label><input type="text" value="600 ml, sabor limón"></div>`,
+      refaccionaria: `<div class="field"><label>Buscar por vehículo</label><input type="text" value="Nissan Sentra 2016 — balero delantero"></div>`,
+      materiaprima: `<div class="field"><label>¿Vendido por peso?</label>
+          <div class="view-toggle" role="tablist">
+            <button type="button" class="view-toggle-btn giro-picker-toggle-btn is-active" role="tab">Sí</button>
+            <button type="button" class="view-toggle-btn giro-picker-toggle-btn" role="tab">No</button>
+          </div></div>
+        <div class="field"><label>¿Controla lotes/remesas?</label>
+          <div class="view-toggle" role="tablist">
+            <button type="button" class="view-toggle-btn giro-picker-toggle-btn is-active" role="tab">Sí</button>
+            <button type="button" class="view-toggle-btn giro-picker-toggle-btn" role="tab">No</button>
+          </div></div>
+        <div class="field"><label>Cantidad mínima de pedido</label><input type="text" value="500"></div>`,
+    };
+    return mapa[valor] || mapa.producto;
+  }
+  let giroPickerExplorando = null;
+  function giroPickerRenderGrid() {
+    if (!els.giroPickerGrid) return;
+    els.giroPickerGrid.innerHTML = SOPORTE_GIROS.map((g) => `
+      <button type="button" class="giro-picker-card${g.valor === giroPickerExplorando ? ' is-active' : ''}" data-giro="${escapeHtmlAttr(g.valor)}">
+        <span class="giro-picker-card-ic">${giroPickerIconoSvg(g.valor)}</span>
+        <b>${escapeHtml(g.etiqueta)}</b>
+        ${g.valor === tenantModoVenta ? '<span class="giro-picker-card-actual">Actual</span>' : ''}
+      </button>
+    `).join('');
+  }
+  function giroPickerRenderPreview() {
+    if (!els.giroPickerPreview) return;
+    const valor = giroPickerExplorando || tenantModoVenta;
+    const giro = SOPORTE_GIROS.find((g) => g.valor === valor);
+    const etiqueta = giro ? giro.etiqueta : valor;
+    els.giroPickerPreview.innerHTML = `
+      <p class="giro-picker-preview-titulo">Así se vería "Registrar venta" con ${escapeHtml(etiqueta)}</p>
+      ${giroPickerCamposMock(valor)}
+    `;
+    if (els.btnGiroPickerAplicar) els.btnGiroPickerAplicar.disabled = valor === tenantModoVenta;
+  }
+  function giroPickerInicializar() {
+    giroPickerExplorando = tenantModoVenta;
+    giroPickerRenderGrid();
+    giroPickerRenderPreview();
+  }
+  function abrirGiroSandboxModal(valor) {
+    if (!els.giroSandboxModalOverlay) return;
+    const giro = SOPORTE_GIROS.find((g) => g.valor === valor);
+    if (els.giroSandboxSubtitulo) {
+      els.giroSandboxSubtitulo.textContent = `Registrar venta — vista previa de "${giro ? giro.etiqueta : valor}". Tócalo, nada se guarda.`;
+    }
+    if (els.giroSandboxBody) {
+      els.giroSandboxBody.innerHTML = `
+        <div class="field"><label>Producto</label><input type="text" value="Buscar o escanear…"></div>
+        <div class="field"><label>Cantidad</label><input type="text" inputmode="numeric" value="1"></div>
+        ${giroPickerCamposMock(valor)}
+      `;
+    }
+    els.giroSandboxModalOverlay.hidden = false;
+  }
+  function cerrarGiroSandboxModal() {
+    if (els.giroSandboxModalOverlay) els.giroSandboxModalOverlay.hidden = true;
+  }
+  if (els.giroPickerGrid) {
+    els.giroPickerGrid.addEventListener('click', (e) => {
+      const card = e.target.closest('.giro-picker-card');
+      if (!card) return;
+      giroPickerExplorando = card.dataset.giro;
+      giroPickerRenderGrid();
+      giroPickerRenderPreview();
+    });
+  }
+  if (els.giroPickerPreview) {
+    els.giroPickerPreview.addEventListener('click', (e) => {
+      const toggle = e.target.closest('.giro-picker-toggle-btn');
+      if (!toggle) return;
+      toggle.closest('.view-toggle').querySelectorAll('.view-toggle-btn').forEach((b) => b.classList.remove('is-active'));
+      toggle.classList.add('is-active');
+    });
+  }
+  if (els.giroSandboxBody) {
+    els.giroSandboxBody.addEventListener('click', (e) => {
+      const toggle = e.target.closest('.giro-picker-toggle-btn');
+      if (!toggle) return;
+      toggle.closest('.view-toggle').querySelectorAll('.view-toggle-btn').forEach((b) => b.classList.remove('is-active'));
+      toggle.classList.add('is-active');
+    });
+  }
+  if (els.btnGiroPickerProbar) {
+    els.btnGiroPickerProbar.addEventListener('click', () => abrirGiroSandboxModal(giroPickerExplorando || tenantModoVenta));
+  }
+  if (els.btnGiroSandboxCerrar) els.btnGiroSandboxCerrar.addEventListener('click', cerrarGiroSandboxModal);
+  if (els.giroSandboxModalOverlay) {
+    els.giroSandboxModalOverlay.addEventListener('click', (e) => {
+      if (e.target === els.giroSandboxModalOverlay) cerrarGiroSandboxModal();
+    });
+  }
+  if (els.btnGiroPickerAplicar) {
+    els.btnGiroPickerAplicar.addEventListener('click', async () => {
+      const valor = giroPickerExplorando || tenantModoVenta;
+      if (valor === tenantModoVenta) return;
+      const giro = SOPORTE_GIROS.find((g) => g.valor === valor);
+      if (!giro) return;
+      // El asistente de cambio de giro (impacto/facturas/confirmar/
+      // código) es un overlay hermano del de Configuraciones — mismo
+      // criterio ya usado por el banner de Inventarios y el botón
+      // anterior de este mismo panel: cerrar Configuraciones primero,
+      // nunca apilarlo encima sin ajustar z-index.
       cerrarConfigModal();
-      if (!els.soportePanel.classList.contains('is-open')) soporteAbrirPanel();
-      soporteMostrarSelectorGiro();
+      await manejarCambioGiroDesdeChip(giro, {
+        onExito: (g) => showToast(`Listo — "Registrar venta" ya quedó en modo "${g.etiqueta}".`),
+        onError: (mensaje) => showToast(mensaje, true),
+      });
     });
   }
 
@@ -21749,7 +22028,7 @@
     els.gastosModalIvaIncluido.checked = gasto ? gasto.iva_incluido : false;
     els.gastosModalRecurrente.checked = gasto ? gasto.recurrente : false;
     els.gastosModalNotas.value = gasto ? gasto.notas || '' : '';
-    els.gastosModalComprobante.value = '';
+    dropzoneGastosComprobante.limpiar();
     setGastoModalFactura(gasto ? gasto.tiene_factura : true);
 
     setFieldError('gastos-modal-fecha', '');
@@ -21773,7 +22052,7 @@
   function cerrarGastoModal() {
     els.gastosModalOverlay.hidden = true;
     gastoModalEditando = null;
-    els.gastosModalComprobante.value = '';
+    dropzoneGastosComprobante.limpiar();
   }
 
   function setGastoModalFactura(con) {
@@ -22606,7 +22885,7 @@
       const btn = ev.target.closest('#crm-detalle-btn-invitar');
       if (!btn) return;
       const contacto = crmContactosCache.find((c) => c.id === crmContactoSeleccionadoId);
-      if (contacto) abrirCrearUsuarioModal({ perfil: 'cliente', email: contacto.email, telefono: contacto.telefono });
+      if (contacto) invitarContactoCrm(contacto, btn);
     });
   }
 
@@ -22771,8 +23050,49 @@
           <span class="crm-split-item-sub">${(CRM_SEGMENTOS[c.segmento] || CRM_SEGMENTOS.nuevo).etiqueta} · ${c.totalPedidos + c.totalVentas} operaciones</span>
         </span>
       </button>
-      ${!c.portal ? `<button type="button" class="btn btn-secondary crm-item-invitar" data-id="${idAttr}" title="Invitar a activar su cuenta">Invitar</button>` : ''}
+      ${!c.portal && c.email ? `<button type="button" class="btn btn-secondary crm-item-invitar" data-id="${idAttr}" title="Invitar a crear su cuenta por correo">Invitar</button>` : ''}
     </div>`;
+  }
+
+  // Botón "Invitar" del CRM (lista y detalle, punto en curso): ya NO abre
+  // "Crear usuario" (ese flujo obliga al admin a capturar una contraseña
+  // y es el que usan administrador/fiscal/ventas) — manda directo un
+  // correo de invitación al contacto para que él mismo cree su cuenta
+  // desde el autorregistro público (ver POST /api/admin/crm/contactos/invitar
+  // en backend/server.js). `boton` es opcional: la llamada desde el
+  // detalle y la de la lista reusan esta misma función.
+  async function invitarContactoCrm(contacto, boton) {
+    const authHeader = getAuthHeader();
+    if (!authHeader) { showLogin(); return; }
+    if (!contacto.email) {
+      showToast('Este contacto no tiene correo registrado — agrégalo antes de invitarlo.', true);
+      return;
+    }
+    const labelOriginal = boton ? boton.textContent : null;
+    if (boton) {
+      boton.disabled = true;
+      boton.textContent = 'Enviando…';
+    }
+    try {
+      const res = await fetch(`${API_BASE}/admin/crm/contactos/invitar`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: authHeader },
+        body: JSON.stringify({ email: contacto.email, nombre: contacto.nombre }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || 'No se pudo enviar la invitación.', true);
+        return;
+      }
+      showToast(data.mensaje || `Invitación enviada a ${contacto.email}.`, false);
+    } catch (err) {
+      showToast('No se pudo enviar la invitación.', true);
+    } finally {
+      if (boton) {
+        boton.disabled = false;
+        boton.textContent = labelOriginal;
+      }
+    }
   }
 
   function crmRenderListaItems() {
@@ -22795,7 +23115,7 @@
       btn.addEventListener('click', (ev) => {
         ev.stopPropagation();
         const contacto = crmContactosCache.find((c) => c.id === btn.dataset.id);
-        if (contacto) abrirCrearUsuarioModal({ perfil: 'cliente', email: contacto.email, telefono: contacto.telefono });
+        if (contacto) invitarContactoCrm(contacto, btn);
       });
     });
   }
@@ -22838,7 +23158,8 @@
         ${c.telefono ? `<span>${escapeHtml(c.telefono)}</span>` : ''}
         ${!c.email && !c.telefono ? '<span class="soft">Sin datos de contacto registrados.</span>' : ''}
       </div>
-      ${!c.portal ? `<button type="button" class="btn btn-secondary crm-item-invitar" id="crm-detalle-btn-invitar" style="margin-top:12px;">Invitar a activar su cuenta</button>` : ''}
+      ${!c.portal && c.email ? `<button type="button" class="btn btn-secondary crm-item-invitar" id="crm-detalle-btn-invitar" style="margin-top:12px;">Invitar a crear su cuenta</button>` : ''}
+      ${!c.portal && !c.email ? `<p class="crm-detalle-nota" style="margin-top:12px;">Agrega un correo a este contacto para poder invitarlo.</p>` : ''}
       <div class="crm-detalle-stats">
         <div class="crm-stat"><span class="v">${c.totalPedidos}</span><span class="l">Pedidos</span></div>
         <div class="crm-stat"><span class="v">${c.totalVentas}</span><span class="l">Ventas</span></div>
@@ -26850,7 +27171,7 @@
   function abrirImportacionModal() {
     if (estadoImport && estadoImport.polling) clearInterval(estadoImport.polling);
     estadoImport = estadoImportInicial();
-    els.invImportArchivo.value = '';
+    dropzoneInvImport.limpiar();
     els.invImportPreset.value = 'otro';
     els.invImportGuardarPerfil.checked = true;
     els.invImportConservarExtra.checked = true;
@@ -26864,7 +27185,7 @@
     limpiarErrorImport();
     irAPasoImport(1);
     els.invImportacionModalOverlay.hidden = false;
-    setTimeout(() => els.invImportArchivo && els.invImportArchivo.focus(), 30);
+    setTimeout(() => els.invImportDropzone && els.invImportDropzone.focus(), 30);
   }
 
   function cerrarImportacionModal() {
