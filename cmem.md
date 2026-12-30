@@ -2233,7 +2233,7 @@ exacto) — clipped:false en ambos. Sin suite de tests frontend en este
 proyecto (vanilla sin build); verificación funcional real es la única
 disponible. Pendiente: commitear y, si se autoriza, desplegar.
 
-## 2026-12-29/30 — Picker de "Giro de negocio" con preview + Probar interactivo (Opción 1, pendiente de numerar)
+## 2026-12-29/30 — Picker de "Giro de negocio" con preview + Probar interactivo (punto 564)
 
 Implementada la Opción 1 aprobada (de 4 propuestas en Artifact):
 reemplazó el botón único "Cambiar giro" (saltaba a Soporte) por una
@@ -2255,9 +2255,9 @@ candado real de archivo pendiente de una prueba anterior) — cancelado
 sin ejecutar el cambio real. tenantModoVenta confirmado sin cambios
 tras cancelar.
 
-**Pendiente**: numerar y agregar a PROJECT_STATE.md — otra sesión
-concurrente está escribiendo ahí mismo (puntos 560-561, feature de
-correo de ticket + dropzones), así que no se tocó ese archivo este
-turno para no mezclar commits de 2 sesiones distintas. Commiteados
-solo los archivos propios (admin.css/admin.html/admin.js/style.css +
-este archivo). Siguiente punto libre cuando se pueda escribir: 562.
+Ya documentado como Punto 564 en PROJECT_STATE.md (la sesión concurrente
+que escribía los puntos 560-562 ya terminó y desplegó) — commit
+`9cafd9d`, incluido en el deploy a producción del punto 563 (era
+ancestro de `5fa0e2e` al momento del `git archive HEAD`). Confirmado
+post-hoc con `md5sum` real contra el servidor: `admin.js`/`admin.html`/
+`admin.css`/`style.css` coinciden exacto con producción.

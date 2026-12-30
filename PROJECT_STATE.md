@@ -35799,3 +35799,59 @@ Sin pasos de `ensureSchema()` en este deploy (ningún punto 560-562 tocó
 Commiteado y pusheado a GitHub antes del deploy
 (`5fa0e2e`, incluye también CLAUDE.md/AGENTS.md con los 2 gotchas
 nuevos de dropzone/MX).
+
+## Punto 564 (29-30 dic 2026, CERRADO) — Picker de "Giro de negocio" en Configuraciones: preview por giro + "Probar interactivo" antes de aplicar
+
+Pedido del usuario sobre la tarjeta "Giro de negocio" de Configuraciones
+(solo mostraba "Modo actual" + un botón "Cambiar giro" que saltaba al
+panel de Soporte): agregar un preview por giro con un mock usable
+("botón de probar") para ayudar a elegir, y que "Aplicar" desde ahí
+dispare el mismo asistente real de cambio de giro. 4 propuestas en
+Artifact (galería+acordeón, selector+vista grande, comparador actual-vs-
+candidato, asistente de 3 pasos), con una segunda vuelta pidiendo
+"diseño exactamente como se tiene" — se reconstruyó el chrome real
+(`.config-modal`/`.config-modal-sidebar`/`.config-modal-nav-item`,
+colores navy `#03285B` + activo cian `#00b4d8`, toast real) en vez de
+un mockup genérico. El usuario eligió la **Opción 1** (galería con
+acordeón).
+
+**Implementado** (`frontend/admin.js`/`admin.html`/`admin.css`/`style.css`):
+- Grid de las 9 tarjetas reales (`SOPORTE_GIROS`, mismo catálogo que ya
+  usaba el selector de Soporte — nunca una lista nueva) + acordeón de
+  preview debajo con los campos ÚNICOS reales de "Registrar venta" por
+  giro (receta en Farmacia, peso/efectivo en Abarrotes, anticipo en
+  Eventos, colaborador en Salón, variante en Bebidas, compatibilidad
+  vehicular en Refaccionaria, lotes/peso/pedido mínimo en Materia
+  prima) — reusando `.field`/`.view-toggle` tal cual, nunca un sistema
+  de clases nuevo.
+- "Probar interactivo": sandbox modal nuevo (`#giro-sandbox-modal-overlay`,
+  `z-index:70` — mismo criterio ya documentado para
+  `#confirm-modal-overlay`/`#scanner-modal-overlay`, se abre DESDE
+  DENTRO del modal de Configuraciones ya abierto), mock editable, CERO
+  llamadas a la API.
+- "Aplicar este giro": reusa `manejarCambioGiroDesdeChip()` TAL CUAL
+  (el mismo que ya usaba el selector de Soporte) — se refactorizó para
+  aceptar `opts.onExito`/`opts.onError` opcionales (default: sigue
+  cayendo en `soporteAgregarMensaje` para el caller de Soporte, nunca
+  rompió ese camino), el picker nuevo pasa sus propios callbacks con
+  `showToast()`. Cierra Configuraciones primero (mismo patrón ya usado
+  por el botón anterior y el banner de Inventarios) y dispara el MISMO
+  flujo real — nunca un segundo camino de cambio de giro. Deshabilitado
+  cuando el giro explorado ya es el actual (nada que aplicar).
+
+**Verificación funcional real** (Docker local, tenant `t1`, reparando de
+paso un password hash desincronizado del admin de prueba — gotcha de
+sesión larga, no relacionado con el fix): grid/preview cambian en vivo
+al elegir cada giro, sandbox abre/cierra correctamente POR ENCIMA del
+modal de Configuraciones (z-index correcto, confirmado con captura),
+"Aplicar este giro" SÍ disparó el asistente real completo (incluso
+detectó un candado real de archivo pendiente de una prueba anterior de
+esta sesión) — cancelado sin ejecutar el cambio, confirmado que
+`tenantModoVenta` quedó sin tocar. Sin suite de tests frontend en este
+proyecto (vanilla sin build) — verificación funcional real es la única
+disponible para este tipo de cambio, igual que el punto 559.
+
+Commiteado (`9cafd9d`) y ya incluido en el deploy a producción del
+punto 563 (era ancestro de `5fa0e2e` al momento del `git archive HEAD`)
+— confirmado post-hoc con `md5sum` real de `admin.js`/`admin.html`/
+`admin.css`/`style.css` contra el servidor, los 4 coinciden exacto.
