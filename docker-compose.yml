@@ -666,19 +666,6 @@ services:
         condition: service_healthy
       control:
         condition: service_healthy
-      # Orden deliberado (punto en curso): un volumen nombrado vacío
-      # solo copia el contenido/dueño de la ruta de montaje la PRIMERA
-      # vez que algún contenedor lo monta — nunca de nuevo después. Sin
-      # este `depends_on`, frontend podría ganar esa carrera y dejar
-      # `_mantenimiento-gate` root:root (frontend nunca necesita
-      # escribir ahí, solo leer) en vez de appuser:appgroup (que SÍ
-      # necesita Kerberos para escribir el archivo bandera) — confirmado
-      # real: sin este orden, el primer intento de activar mantenimiento
-      # desde /kerberos truena con "Permission denied". `service_started`
-      # basta — la población del volumen ocurre al crear el contenedor,
-      # no hace falta esperar su healthcheck.
-      kerberos:
-        condition: service_started
     environment:
       # Segmento 9b: a dónde reenviar /api/control/* -- por defecto el
       # servicio "control" de este mismo docker-compose.yml, en la misma

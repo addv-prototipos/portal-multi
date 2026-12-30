@@ -34,21 +34,21 @@ COPY . .
 
 RUN chown -R appuser:appgroup /usr/src/app
 
-# Punto de montaje del volumen de "modo mantenimiento" (ver
-# docker-compose.yml, `mantenimiento_gate` — routes/mantenimiento.js es
-# el único código de todo Kerberos con permiso de escritura, y SOLO aquí
-# adentro). Un volumen nombrado vacío hereda el dueño/permisos de esta
-# ruta tal como queda en la imagen al momento de su primer montaje —
-# sin este chown, Docker lo deja root:root y appuser truena con
-# "Permission denied" al primer intento de activar/desactivar
-# mantenimiento (confirmado real, mismo bug-shape que el gotcha ya
-# documentado para backend/Dockerfile y el volumen de uploads).
-RUN mkdir -p /mantenimiento-gate && chown appuser:appgroup /mantenimiento-gate
-USER appuser
+# su-exec (no sudo/gosu, el equivalente ligero de Alpine): el contenedor
+# YA NO fija `USER appuser` de forma estática — arranca como root (solo
+# para el entrypoint, ver docker-entrypoint.sh) y suelta privilegios ahí
+# mismo antes de ejecutar `node server.js`. Necesario para poder arreglar
+# el dueño del volumen de "modo mantenimiento" en cada arranque, sin
+# depender de en qué orden Swarm/Compose levanten los servicios (ver
+# docker-entrypoint.sh para el porqué completo).
+RUN apk add --no-cache su-exec
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
 EXPOSE 4100
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD node -e "require('http').get('http://localhost:4100/health', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"
 
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 CMD ["node", "server.js"]
