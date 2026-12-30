@@ -355,6 +355,29 @@ describe('Inventarios — capa HTTP (segmento 2)', () => {
       expect(params[8]).toBe(4000); // precio
     });
 
+    // Mismo bug-shape que el test anterior, campo distinto (punto 555,
+    // segunda pasada): "cantidad_minima_pedido" (giro materiaprima/
+    // refaccionaria, input text/inputmode=numeric en el frontend) también
+    // pasaba por numeroOpcional() — confirmar que una coma de miles no
+    // revienta la validación de ese campo tampoco.
+    test('POST /productos con cantidad_minima_pedido en formato "1,500" (coma de miles) se acepta y guarda el número real', async () => {
+      const { usuario, password } = mockUsuarioAdministrativo('administrador');
+      mockPoolConfigPorClave([
+        ['SELECT id FROM productos WHERE sku', [[]]],
+        ['SELECT id FROM unidades_medida WHERE id', [[{ id: 1 }]]],
+        ['INSERT INTO productos', [{ insertId: 44 }]],
+      ]);
+      const res = await request(app)
+        .post('/api/admin/inventarios/productos')
+        .auth(usuario, password)
+        .send({ nombre: 'Bulto de cemento', sku: 'CEM-50KG', unidad_id: 1, cantidad_minima_pedido: '1,500' });
+      expect(res.status).toBe(201);
+
+      const insert = pool.query.mock.calls.find(([sql]) => String(sql).includes('INSERT INTO productos'));
+      const params = insert[1];
+      expect(params[22]).toBe(1500); // cantidad_minima_pedido
+    });
+
     // Punto 179: tipo=servicio ignora codigo_barras/stock_minimo/
     // stock_maximo/punto_reorden (quedan NA), sin importar lo que mande
     // el body — validado del lado del servidor. Sin `unidad_id` en el

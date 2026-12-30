@@ -23056,7 +23056,7 @@
     els.pedidoNuevoProductoSeleccionado.hidden = false;
     els.pedidoNuevoProductoSeleccionadoNombre.textContent = producto.nombre;
     els.pedidoNuevoProductoSeleccionadoDetalle.textContent = `${producto.sku}${producto.precio !== null ? ' · $' + formatearMoneda(producto.precio) + ' c/u' : ' · sin precio en catálogo'}`;
-    if (!els.pedidoNuevoProductoUnidades.value || Number(els.pedidoNuevoProductoUnidades.value) < 1) {
+    if (!els.pedidoNuevoProductoUnidades.value || obtenerValorNumerico(els.pedidoNuevoProductoUnidades) < 1) {
       els.pedidoNuevoProductoUnidades.value = '1';
     }
     els.pedidoNuevoConcepto.value = producto.nombre;
@@ -23065,7 +23065,7 @@
 
   function actualizarCantidadDesdeProductoPedido() {
     if (!pedidoNuevoProductoSeleccionado) return;
-    const unidades = Number(els.pedidoNuevoProductoUnidades.value) || 0;
+    const unidades = obtenerValorNumerico(els.pedidoNuevoProductoUnidades) || 0;
     const precio = Number(pedidoNuevoProductoSeleccionado.precio) || 0;
     if (unidades > 0 && precio > 0) {
       els.pedidoNuevoCantidad.value = String(Math.round(unidades * precio * 100) / 100);
@@ -23077,14 +23077,14 @@
   // clics") — nunca un <input type="number"> nativo (gotcha ya
   // documentado: sanea valores intermedios inválidos sin tecleo real).
   function ajustarCantidadPedido(delta) {
-    const actual = Math.max(1, Number(els.pedidoNuevoProductoUnidades.value) || 1);
+    const actual = Math.max(1, obtenerValorNumerico(els.pedidoNuevoProductoUnidades) || 1);
     els.pedidoNuevoProductoUnidades.value = String(Math.max(1, actual + delta));
     actualizarCantidadDesdeProductoPedido();
   }
   els.btnPedidoNuevoCantidadMenos.addEventListener('click', () => ajustarCantidadPedido(-1));
   els.btnPedidoNuevoCantidadMas.addEventListener('click', () => ajustarCantidadPedido(1));
   els.pedidoNuevoProductoUnidades.addEventListener('blur', () => {
-    if (!els.pedidoNuevoProductoUnidades.value || Number(els.pedidoNuevoProductoUnidades.value) < 1) {
+    if (!els.pedidoNuevoProductoUnidades.value || obtenerValorNumerico(els.pedidoNuevoProductoUnidades) < 1) {
       els.pedidoNuevoProductoUnidades.value = '1';
     }
   });
@@ -23139,7 +23139,7 @@
 
     const concepto = els.pedidoNuevoConcepto.value.trim();
     const cantidad = obtenerValorNumerico(els.pedidoNuevoCantidad);
-    const unidades = Number(els.pedidoNuevoProductoUnidades.value);
+    const unidades = obtenerValorNumerico(els.pedidoNuevoProductoUnidades);
     let valido = true;
     if (!concepto) { setFieldError('pedido-nuevo-concepto', 'El concepto es obligatorio.'); valido = false; }
     if (!Number.isFinite(cantidad) || cantidad <= 0) { setFieldError('pedido-nuevo-cantidad', 'Captura un monto mayor a cero.'); valido = false; }
@@ -23155,7 +23155,7 @@
       nombre_cliente_manual: els.pedidoNuevoNombre.value.trim() || null,
       email: els.pedidoNuevoEmail.value.trim() || null,
       producto_id: pedidoNuevoProductoSeleccionado ? pedidoNuevoProductoSeleccionado.id : null,
-      producto_cantidad: Math.max(1, Number(els.pedidoNuevoProductoUnidades.value) || 1),
+      producto_cantidad: Math.max(1, obtenerValorNumerico(els.pedidoNuevoProductoUnidades) || 1),
       proveedor_pedido: els.pedidoNuevoProveedor.value.trim() || null,
       fecha_estimada_llegada: els.pedidoNuevoFechaEstimada.value || null,
     };

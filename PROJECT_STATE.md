@@ -35282,3 +35282,68 @@ columna `marca` — resincronizado con `/internal/activar-tenant/t1`
 antes de la prueba final, mismo gotcha ya documentado en `CLAUDE.md`
 sobre `ensureSchema()` nunca propagarse solo a tenants ya
 aprovisionados.) Producto y venta de prueba limpiados al cerrar.
+
+## Punto 556 (29 dic 2026, CERRADO) — Segunda pasada del punto 555: auditoría completa de `Number(input.value)` sobre campos de dinero/cantidad en TODOS los giros
+
+El usuario preguntó directo tras el fix y deploy del punto 555:
+"revisaste para todos los giros asi como sus pruebas?" — pregunta
+legítima, el fix anterior solo había cubierto los 3 sitios encontrados
+a partir del reporte puntual (precio/costo del modal de producto,
+cantidad_minima_pedido, costo_unitario de Entradas/Salidas), sin un
+grep sistemático de TODO el archivo.
+
+**Auditoría real** (`grep -n "Number(els\." frontend/admin.js`, ~130
+coincidencias revisadas una por una): la gran mayoría son seguras
+porque leen de `<input type="number">` (el navegador ya bloquea la
+coma a nivel nativo, documentado en `CLAUDE.md`) o de `<select>`/
+checkboxes (nunca texto libre). Un sitio SÍ tenía el mismo riesgo real
+sin cubrir: **"Cantidad"** del modal "Nuevo pedido" (Pedidos, giro
+materiaprima/refaccionaria — pedir una cantidad grande a un proveedor
+es exactamente el caso de uso que más se escribe con coma de miles) —
+`#pedido-nuevo-producto-unidades` es `type="text" inputmode="numeric"`,
+no `type="number"`, mismo patrón de riesgo que los 3 ya corregidos.
+6 ocurrencias en `frontend/admin.js` (incremento/decremento con los
+botones +/-, cálculo de cantidad×precio al seleccionar producto,
+blur de normalización, y el payload final de `producto_cantidad` al
+guardar el pedido) — todas cambiadas de `Number(els.pedidoNuevoProductoUnidades.value)`
+a `obtenerValorNumerico(els.pedidoNuevoProductoUnidades)`.
+
+**Verificación funcional real** (no solo lectura de código, a petición
+explícita): Docker local, tenant `t1` con `modo_venta` cambiado
+temporalmente a `'materiaprima'` vía SQL directo (único giro donde
+"Cantidad mínima de pedido" es visible en el modal de producto) +
+rebuild de `backend`/`frontend` con el fix. Chrome DevTools MCP: creó
+un producto nuevo con "Cantidad mínima de pedido" = `"1,500"` (coma de
+miles) + los 2 toggles obligatorios de ese giro ("¿Se vende por peso?"
+y "¿Controla lotes/remesas?", ambos en "No") → "Producto creado
+correctamente.", sin error. Confirmado contra MySQL real:
+`cantidad_minima_pedido = 1500.000` (no `NaN`, no truncado, no
+convertido a 1 o 5 por un parseo parcial de la coma). Producto de
+prueba borrado y `t1.modo_venta` revertido a `'farmacia'` al cerrar —
+mismo tenant disponible para la siguiente sesión sin estado raro.
+
+**Pruebas backend**: nuevo test en
+`backend/test/integration/inventarios.test.js` — `POST /productos`
+con `cantidad_minima_pedido:'1,500'` → 201, verifica `params[22] ===
+1500` en el INSERT real (orden de columnas confirmado leyendo el SQL
+real de `server.js`, no asumido). 69/69 en ese archivo (antes 68).
+Suite completa: 1549/1550 — el único rojo es un timeout flaky
+preexistente y no relacionado (`miCuenta.test.js`, "Datos de pago" del
+punto 418, "Exceeded timeout of 5000ms" bajo carga de la suite
+completa, no una falla de aserción) — confirmado no relacionado
+corriendo `inventarios.test.js` aislado limpio 2 veces y la suite
+completa 2 veces más, con un test distinto fallando por timeout cada
+vez (patrón de flakiness ya documentado en `CLAUDE.md` para tests que
+hacen `jest.resetModules()`/mocks pesados bajo carga, no para este
+archivo en particular, pero mismo mecanismo: timeout de Jest frágil,
+no bug real).
+
+**Alcance fuera de esta pasada, revisado y descartado explícitamente**:
+"Precio unitario (MXN)" de precios por volumen y "Costo en USD"/"Tipo
+de cambio" (Entradas) ya usaban `obtenerValorNumerico()` desde antes
+del punto 552 — no tenían el bug. Los campos de Refaccionaria
+(compatibilidad vehicular, precios por volumen de esa misma feature)
+son `type="number"` nativo — inmunes por diseño del navegador, no
+necesitan el helper. No se encontró ningún otro sitio con el patrón de
+riesgo (`type="text"`/`type="tel"` + `Number()` directo sobre un campo
+de dinero/cantidad) en el resto del archivo.

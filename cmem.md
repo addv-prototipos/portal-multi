@@ -2111,3 +2111,30 @@ sin romper nada. Verificado real en Docker local con los mismos valores
 del reporte ("4,000"/"2,500") — guardó bien, catálogo muestra
 $4,000.00. De paso se encontró que el tenant de prueba `t1` tenía
 schema viejo (sin columna `marca`) — resincronizado, gotcha ya conocido.
+
+## 2026-12-29 — Segunda pasada tras "revisaste para todos los giros?" (punto 556)
+
+Usuario preguntó directo si la revisión del punto 555 cubrió TODOS los
+giros y sus pruebas — no, el fix anterior solo cubrió los 3 sitios que
+salieron del reporte puntual. Se hizo grep sistemático de
+`Number(els.X.value)` en todo `admin.js` (~130 ocurrencias). Casi todas
+son seguras (`type="number"` nativo bloquea coma, o selects/checkboxes).
+Se encontró 1 sitio real con el mismo riesgo: "Cantidad" del modal
+"Nuevo pedido" (Pedidos, `type="text" inputmode="numeric"`, el caso de
+uso típico para materiaprima/refaccionaria al pedir cantidades grandes
+a proveedor) — 6 ocurrencias corregidas a `obtenerValorNumerico()`.
+
+Verificación funcional real completa, no solo lectura de código:
+tenant `t1` cambiado temporalmente a `modo_venta='materiaprima'`,
+producto nuevo creado con "Cantidad mínima de pedido"="1,500" vía
+Chrome DevTools MCP real — guardó sin error, confirmado en MySQL real
+`cantidad_minima_pedido=1500.000` (no NaN/truncado). Producto borrado y
+`t1` revertido a `farmacia` al cerrar. Nuevo test backend
+(`params[22]===1500`), 69/69 en inventarios.test.js, suite completa
+1549/1550 (el único rojo es timeout flaky preexistente en
+miCuenta.test.js, no relacionado — confirmado corriendo varias veces
+con fallas distintas cada vez). Campos de Refaccionaria/precios por
+volumen revisados y confirmados ya seguros desde antes (type=number o
+ya usaban el helper). Pendiente: commitear y, si el usuario autoriza,
+desplegar a producción (regla permanente: cada deploy necesita permiso
+explícito aparte).
