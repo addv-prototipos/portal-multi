@@ -35999,3 +35999,43 @@ verificado con grep del bundle servido.
 
 **Este punto solo documenta y cierra el commit** — el código ya corría
 en producción desde antes; `git log` no lo reflejaba hasta ahora.
+
+## Punto 566 (30 dic 2026) — Puntos 563-565 desplegados a producción + evidencia del deploy
+
+Desplegado a `clarvo.mx` siguiendo el runbook de siempre: backup real
+previo (`primary-20261230-174433.sql` 10.4 MB, `control-20261230-174433.sql`
+5.2 MB), modo mantenimiento (503 real confirmado), `git archive HEAD`
+(backend+control+frontend+docker) → scp → extracción real →
+`md5sum` idéntico local vs servidor en `db.js`/`server.js`/`admin.js`
+antes de reconstruir nada. Rebuild + `docker service update --force`
+de `clarvo_backend`/`clarvo_frontend` — convergieron limpio,
+mantenimiento se quitó solo al recrear `frontend` (200 real después).
+
+**Paso obligatorio por tocar `ensureSchema()`** (`pedido_productos.precio_unitario`,
+punto 564): `VULTR/sincronizar-esquema-tenants.sh` corrido contra los 2
+tenants activos reales (`mas-computo`, `mi-nego`) — ambos 200, 0
+fallos. Sin este paso, ambos tenants habrían reventado con
+`ER_BAD_FIELD_ERROR` en cuanto alguien capturara un pedido
+multi-producto (mismo incidente ya documentado del punto 526).
+
+Stripe/reCAPTCHA a modo prueba (valores reales guardados antes:
+"produccion"/`lcqh`, reCAPTCHA real `6LcxHh0u...`) → smoke-test
+obligatorio real (`node VULTR/smoke-test-onboarding.js --borrar`): alta
+real completa, webhook activó el tenant solo
+(`smoke-test-1798652861110`), borrado al confirmar — **ok** a la
+primera. Revertido a producción real (mismo `lcqh`, reCAPTCHA real
+verificado con grep del bundle servido: `6LcxHh0uAAAAAOKMNi4WkKRHpSZFp4uH8qOKyW-6`
+exacto). Limpieza de huérfanos corrida, sin nada que recoger.
+`docker service ls` final: todo 1/1 salvo `garage-init` (0/1, diseño) y
+`mysql-replica` (0/0, sin segundo nodo). `/api/health` real: ok.
+
+**De paso**: se encontró y commiteó (`4fb4841`) el rediseño de
+Kerberos entrypoint+su-exec (punto 565) que una sesión concurrente
+había dejado verificado y YA desplegado a producción, pero sin
+commitear — quedó explícito en `cmem.md` que esa sesión no podía
+commitear mientras esta sesión seguía trabajando en el mismo working
+tree. Commiteado y documentado en punto 565 antes de este deploy; no
+necesitó ningún paso de despliegue propio (ya corría en producción).
+
+Commits pusheados a GitHub antes del deploy: `4fb4841` (Kerberos),
+`3d3147b` (Pedidos/CRM + documentación de los puntos 563-565).
