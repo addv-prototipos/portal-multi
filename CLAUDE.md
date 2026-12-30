@@ -280,6 +280,31 @@ usado en todo este repo hasta hoy) cuenta como prueba de
   getAuthHeader()"` para ver el patrón real), y verificar con clics
   reales en el navegador — nunca asumir que "compila y pasa Jest" basta
   para una llamada de red del lado del cliente.
+- **`Number(input.value)` sobre un campo de dinero/cantidad con
+  `type="text"`/`type="tel"` rompe con coma de miles — regla ya
+  establecida, pero se violó 2 veces en archivos distintos (puntos 552
+  y 556, dic 2026)**: `Number("4,000")` es `NaN`. `type="number"` nativo
+  bloquea la coma a nivel navegador (inmune); `type="text"
+  inputmode="numeric|decimal"` NO — ahí hay que usar siempre
+  `obtenerValorNumerico(elemento)` (frontend, limpia la coma antes de
+  `Number()`) y `numeroOpcional(valor)` (backend, mismo criterio,
+  `validarCuerpoProducto()`). Encontrado primero en el modal de producto
+  de Inventarios (precio/costo/cantidad mínima de pedido/costo de
+  movimientos), reportado por el usuario con captura real desde
+  producción — nunca detectado por `node --check` ni Jest (ambos validan
+  con números ya parseados, no con el string crudo que teclea un
+  usuario mexicano). Segunda pasada (punto 556, misma sesión, a petición
+  explícita del usuario "revisaste para todos los giros?"): grep
+  sistemático de `Number(els.X.value)` en todo `admin.js` encontró un
+  tercer sitio con el mismo riesgo, "Cantidad" del modal "Nuevo pedido"
+  (Pedidos, `type="text"`) — nunca cubierto por el fix original porque
+  nadie lo había probado con coma. **Antes de dar por cerrado cualquier
+  bug de este tipo, grepear el patrón completo en el archivo
+  (`grep -n "Number(els\." frontend/admin.js`), no solo los sitios que
+  salieron del reporte puntual** — y verificar al menos un caso real en
+  navegador con el giro donde ese campo existe (algunos campos solo se
+  ven en giros específicos, ej. "Cantidad mínima de pedido" solo en
+  materiaprima/refaccionaria).
 - **`pedidos.tipo` ('cotizacion'/'pedido') y los campos nuevos de
   "pedido especial a proveedor" (`proveedor_pedido`/
   `fecha_estimada_llegada`, giro Refaccionaria, punto 549) son DOS EJES

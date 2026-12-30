@@ -1164,6 +1164,24 @@ solo la frase en español de la UI.
   general: todo cambio de facturación que no sea solo "código nuevo"
   necesita preguntarse si también debe aplicar retroactivo a lo ya
   activo — si sí, hace falta un backfill real, nunca basta con el fix.
+- **`Number(input.value)` sobre un campo de dinero/cantidad con
+  `type="text"`/`type="tel"` rompe con coma de miles — regla ya
+  establecida, pero se violó 2 veces en archivos distintos (puntos 552
+  y 556, dic 2026)**: `Number("4,000")` es `NaN`. `type="number"` nativo
+  bloquea la coma a nivel navegador (inmune); `type="text"
+  inputmode="numeric|decimal"` NO — ahí hay que usar siempre
+  `obtenerValorNumerico(elemento)` (frontend, limpia la coma antes de
+  `Number()`) y `numeroOpcional(valor)` (backend, mismo criterio,
+  `validarCuerpoProducto()`). Encontrado primero en el modal de producto
+  de Inventarios (precio/costo/cantidad mínima de pedido/costo de
+  movimientos), reportado por el usuario con captura real desde
+  producción — nunca detectado por `node --check` ni Jest. Segunda
+  pasada (punto 556, a petición explícita del usuario "revisaste para
+  todos los giros?"): grep sistemático de `Number(els.X.value)` en todo
+  `admin.js` encontró un tercer sitio, "Cantidad" del modal "Nuevo
+  pedido" (Pedidos, `type="text"`). Antes de dar por cerrado este tipo
+  de bug, grepear el patrón completo, no solo los sitios del reporte
+  puntual, y verificar al menos un caso real en navegador.
 
 ## Stack
 
