@@ -35228,3 +35228,57 @@ contenedores huérfanos corrida (`limpieza-docker.sh`). Stack final:
 Archivos temporales de deploy (`VULTR/backup.sh`, `src.tar.gz`,
 `check-tenant.sh`, `debug-fallo.png`) borrados del repo local al
 cerrar — ninguno se commitea (todo dentro de `VULTR/`, gitignored).
+
+## Punto 555 (29 dic 2026, CERRADO) — Bug real en producción: precio/costo con coma de miles ("4,000") rechazado por la validación nueva del punto 552
+
+Reportado por el usuario con captura desde `clarvo.mx/admin`: capturar
+"4,000" en "Precio de venta (MXN)" de Inventarios respondía "El precio
+debe ser un número mayor o igual a cero" — un precio perfectamente
+válido, rechazado.
+
+**Causa real**: el bloque nuevo del punto 552
+(`CAMPOS_NUMERICOS_PRODUCTO`, validación de los 5 campos numéricos de
+"Nuevo/Editar producto") usaba `Number(texto)` directo sobre el valor
+crudo del `<input>` — `Number("4,000")` es `NaN` en JavaScript, la coma
+nunca es un separador de miles válido para esa función. Este sitio ya
+tiene la regla documentada y usada en TODOS los demás campos de dinero
+(Gastos, CxC, Movimientos de inventario): nunca `Number(input.value)`
+directo, siempre `obtenerValorNumerico(input)` (que sí limpia la coma
+primero) — el bloque del 552 se saltó esa regla ya existente, no la
+inventó mal, simplemente no la conocía/reusó.
+
+**Mismo bug encontrado en 2 sitios más al auditar "todos los campos,
+todos los giros" (pedido explícito del usuario)**: "Cantidad mínima de
+pedido" (giro materiaprima, mismo modal) y "Costo unitario (MXN)" del
+modal de Entradas/Salidas de inventario — los 3 arreglados con el mismo
+criterio. Revisados y confirmados SIN el bug: "A partir de (cantidad)"
+de Precios por volumen (`type="number"`, el navegador ya bloquea la
+coma) y "Cantidad de etiquetas" de impresión (mismo `type="number"`) —
+`"Precio unitario (MXN)"` de ese mismo panel de precios por volumen y
+`"Costo en USD"`/`"Tipo de cambio"` del modal de movimientos YA usaban
+`obtenerValorNumerico()` correctamente desde antes, sin cambios.
+
+**Fix (defensa en 2 capas, igual criterio que el resto del sitio)**:
+- Frontend (`frontend/admin.js`): los 3 sitios ahora usan
+  `obtenerValorNumerico()` para validar, y el payload que se manda al
+  backend va limpio de comas (`.replace(/,/g, '')`) en vez del texto
+  crudo.
+- Backend (`backend/server.js`): `numeroOpcional()` (usada por
+  `validarCuerpoProducto()` para costo/precio/stock_mínimo/stock_máximo/
+  punto_reorden/cantidad_mínima_pedido) ahora limpia la coma antes de
+  `Number()` — defensa en profundidad, por si llega una API externa o
+  un caller futuro que no pase por el frontend.
+
+**Pruebas**: nuevo test de regresión en
+`backend/test/integration/inventarios.test.js` (`POST /productos` con
+`costo:'2,500', precio:'4,000'` → 201, verifica los valores reales
+`2500`/`4000` en el INSERT) — 68/68 en ese archivo, suite completa
+1549/1549 sin regresiones. Funcional real: Chrome DevTools MCP contra
+Docker local (tenant `t1`, con Inventarios habilitado a propósito para
+esta prueba) — capturó "4,000"/"2,500" tal cual el reporte del usuario,
+guardó sin error, el catálogo muestra "$4,000.00" real. (Encontrado de
+paso, sin relación: `t1` tenía el esquema desactualizado, sin la
+columna `marca` — resincronizado con `/internal/activar-tenant/t1`
+antes de la prueba final, mismo gotcha ya documentado en `CLAUDE.md`
+sobre `ensureSchema()` nunca propagarse solo a tenants ya
+aprovisionados.) Producto y venta de prueba limpiados al cerrar.

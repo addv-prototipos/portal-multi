@@ -25521,11 +25521,13 @@
       categoria_id: els.invModalCategoria.value || null,
       unidad_id: els.invModalUnidad.value || null,
       moneda: els.invModalMoneda.value,
-      costo: els.invModalCosto.value.trim() || null,
-      precio: els.invModalPrecio.value.trim() || null,
-      stock_minimo: els.invModalStockMinimo.value.trim() || null,
-      stock_maximo: els.invModalStockMaximo.value.trim() || null,
-      punto_reorden: els.invModalPuntoReorden.value.trim() || null,
+      // Limpios de la coma de miles antes de mandarlos — el backend los
+      // vuelve a parsear con Number() y nunca debe recibir "4,000" crudo.
+      costo: els.invModalCosto.value.trim().replace(/,/g, '') || null,
+      precio: els.invModalPrecio.value.trim().replace(/,/g, '') || null,
+      stock_minimo: els.invModalStockMinimo.value.trim().replace(/,/g, '') || null,
+      stock_maximo: els.invModalStockMaximo.value.trim().replace(/,/g, '') || null,
+      punto_reorden: els.invModalPuntoReorden.value.trim().replace(/,/g, '') || null,
       fecha_expiracion: els.invModalFechaExpiracion.value || null,
       requiere_receta: inventarioModalRequiereRecetaValor,
       vendido_por_peso: inventarioModalVendidoPorPesoValor,
@@ -25925,7 +25927,7 @@
     }
     let cantidadMinimaPedidoValor = null;
     if (els.invModalCantidadMinimaPedido && els.invModalCantidadMinimaPedido.value.trim()) {
-      const minimo = Number(els.invModalCantidadMinimaPedido.value.trim());
+      const minimo = obtenerValorNumerico(els.invModalCantidadMinimaPedido);
       if (!Number.isFinite(minimo) || minimo <= 0) {
         setFieldError('inv-modal-cantidad-minima-pedido', 'Debe ser un número mayor a cero.');
         return;
@@ -25949,7 +25951,12 @@
     for (const campo of CAMPOS_NUMERICOS_PRODUCTO) {
       const texto = campo.el.value.trim();
       if (!texto) continue;
-      const numero = Number(texto);
+      // Bug real en producción (punto 552, campo de precio con "4,000"):
+      // nunca usar Number(texto) directo sobre un campo de dinero — este
+      // sitio SIEMPRE permite la coma de miles al escribir (ver
+      // obtenerValorNumerico(), ya usado en Gastos/CxC/Movimientos). Este
+      // bloque nuevo se saltó esa regla ya documentada.
+      const numero = obtenerValorNumerico(campo.el);
       const invalido = !Number.isFinite(numero) || (!campo.permiteNegativo && numero < 0);
       if (invalido) {
         setFieldError(campo.id, campo.mensaje);
@@ -25967,11 +25974,13 @@
       unidad_id: Number(els.invModalUnidad.value),
       tipo: inventarioModalTipoSeleccionado,
       moneda: els.invModalMoneda.value,
-      costo: els.invModalCosto.value.trim() || null,
-      precio: els.invModalPrecio.value.trim() || null,
-      stock_minimo: els.invModalStockMinimo.value.trim() || null,
-      stock_maximo: els.invModalStockMaximo.value.trim() || null,
-      punto_reorden: els.invModalPuntoReorden.value.trim() || null,
+      // Limpios de la coma de miles antes de mandarlos — el backend los
+      // vuelve a parsear con Number() y nunca debe recibir "4,000" crudo.
+      costo: els.invModalCosto.value.trim().replace(/,/g, '') || null,
+      precio: els.invModalPrecio.value.trim().replace(/,/g, '') || null,
+      stock_minimo: els.invModalStockMinimo.value.trim().replace(/,/g, '') || null,
+      stock_maximo: els.invModalStockMaximo.value.trim().replace(/,/g, '') || null,
+      punto_reorden: els.invModalPuntoReorden.value.trim().replace(/,/g, '') || null,
       fecha_expiracion: els.invModalFechaExpiracion.value || null,
       requiere_receta: Boolean(inventarioModalRequiereRecetaValor),
       vendido_por_peso: Boolean(inventarioModalVendidoPorPesoValor),
@@ -26297,7 +26306,7 @@
       producto_id: inventarioMovimientoProducto.id,
       tipo: els.invMovTipo.value,
       cantidad,
-      costo_unitario: !monedaUsd && inventarioMovimientoDireccion === 'entrada' && els.invMovCosto.value.trim() ? Number(els.invMovCosto.value) : null,
+      costo_unitario: !monedaUsd && inventarioMovimientoDireccion === 'entrada' && els.invMovCosto.value.trim() ? obtenerValorNumerico(els.invMovCosto) : null,
       costo_original: costoOriginal,
       tipo_cambio: tipoCambio,
       motivo: els.invMovMotivo.value.trim() || null,

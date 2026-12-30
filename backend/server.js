@@ -12557,9 +12557,15 @@ async function validarCuerpoProducto(req, res, idExcluir = null) {
     }
   }
 
+  // Bug real en producción (punto 552/555): un precio capturado como
+  // "4,000" (coma de miles, convención normal en MXN) llegaba aquí crudo
+  // y Number("4,000") es NaN — el frontend ya limpia la coma antes de
+  // mandarlo, pero esta función también la tolera por si acaso (defensa
+  // en profundidad, mismo criterio que el resto de esta validación).
   function numeroOpcional(valor) {
     if (valor === undefined || valor === null || valor === '') return null;
-    const n = Number(valor);
+    const limpio = typeof valor === 'string' ? valor.replace(/,/g, '') : valor;
+    const n = Number(limpio);
     return Number.isFinite(n) ? n : NaN;
   }
 
@@ -12645,7 +12651,7 @@ async function validarCuerpoProducto(req, res, idExcluir = null) {
   const usaLotes = tipo === 'producto' && (body.usa_lotes === true || body.usa_lotes === 'true');
   let cantidadMinimaPedido = null;
   if (tipo === 'producto' && body.cantidad_minima_pedido !== undefined && body.cantidad_minima_pedido !== null && body.cantidad_minima_pedido !== '') {
-    const minimo = Number(body.cantidad_minima_pedido);
+    const minimo = numeroOpcional(body.cantidad_minima_pedido);
     if (!Number.isFinite(minimo) || minimo <= 0) {
       res.status(400).json({ error: 'La cantidad mínima de pedido debe ser un número mayor a cero.' });
       return null;

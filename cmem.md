@@ -2095,3 +2095,19 @@ Lección para el futuro: si el smoke-test se atora esperando un selector
 de texto que nunca aparece, sospechar primero de un paso nuevo agregado
 al wizard real desde la última vez que se corrió el script — confirmarlo
 con clics reales antes de asumir que el deploy mismo está roto.
+
+## 2026-12-29 — Bug real: precio "4,000" rechazado en Inventarios (punto 555)
+
+Usuario reportó desde producción: "4,000" en Precio de venta daba
+"debe ser un número mayor o igual a cero". Causa: el bloque nuevo del
+punto 552 usaba `Number(texto)` directo en vez de
+`obtenerValorNumerico()` (la función que ya limpia la coma de miles,
+regla ya establecida y usada en Gastos/CxC/Movimientos). Auditando
+"todos los campos, todos los giros" se encontró el mismo bug en
+"Cantidad mínima de pedido" (materiaprima) y "Costo unitario" de
+Entradas/Salidas — los 3 corregidos, más `numeroOpcional()` en el
+backend (defensa en profundidad). Nuevo test de regresión, 1549/1549
+sin romper nada. Verificado real en Docker local con los mismos valores
+del reporte ("4,000"/"2,500") — guardó bien, catálogo muestra
+$4,000.00. De paso se encontró que el tenant de prueba `t1` tenía
+schema viejo (sin columna `marca`) — resincronizado, gotcha ya conocido.

@@ -330,6 +330,31 @@ describe('Inventarios — capa HTTP (segmento 2)', () => {
       expect(res.body.id).toBe(42);
     });
 
+    // Bug real en producción (punto 555): "4,000" (coma de miles, cómo
+    // cualquier usuario mexicano captura un precio) respondía 400
+    // "El precio debe ser un número mayor o igual a cero" — Number()
+    // nunca entiende comas. numeroOpcional() ahora las limpia antes de
+    // parsear, igual que obtenerValorNumerico() ya hace del lado del
+    // frontend para el resto de los campos de dinero del sitio.
+    test('POST /productos con precio/costo en formato "4,000" (coma de miles) se acepta y guarda el número real', async () => {
+      const { usuario, password } = mockUsuarioAdministrativo('administrador');
+      mockPoolConfigPorClave([
+        ['SELECT id FROM productos WHERE sku', [[]]],
+        ['SELECT id FROM unidades_medida WHERE id', [[{ id: 1 }]]],
+        ['INSERT INTO productos', [{ insertId: 43 }]],
+      ]);
+      const res = await request(app)
+        .post('/api/admin/inventarios/productos')
+        .auth(usuario, password)
+        .send({ nombre: 'Pantalla 55"', sku: 'PANT-55', unidad_id: 1, costo: '2,500', precio: '4,000' });
+      expect(res.status).toBe(201);
+
+      const insert = pool.query.mock.calls.find(([sql]) => String(sql).includes('INSERT INTO productos'));
+      const params = insert[1];
+      expect(params[7]).toBe(2500); // costo
+      expect(params[8]).toBe(4000); // precio
+    });
+
     // Punto 179: tipo=servicio ignora codigo_barras/stock_minimo/
     // stock_maximo/punto_reorden (quedan NA), sin importar lo que mande
     // el body — validado del lado del servidor. Sin `unidad_id` en el
