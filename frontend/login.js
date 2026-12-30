@@ -694,6 +694,19 @@
     }
   } catch (_) { /* modo privado sin sessionStorage: sin aviso, login normal */ }
 
+  // Enlace del correo de invitación de CRM (ver
+  // backend/server.js:construirCorreoInvitacionCrmHtml): sin token ni
+  // backend nuevo — solo abre directo el panel de autorregistro público
+  // que ya existe, con el correo del contacto precargado.
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('panel') === 'registro') {
+      mostrarPanel('registro');
+      const emailPrellenado = String(params.get('email') || '').trim().slice(0, 200);
+      if (emailPrellenado && els.registroEmail) els.registroEmail.value = emailPrellenado;
+    }
+  } catch (_) { /* URLSearchParams no disponible: el visitante entra al login normal */ }
+
   (async function init() {
     try {
       const res = await fetch(`${API_BASE}/auth/me`, { credentials: 'include' });

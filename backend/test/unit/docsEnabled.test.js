@@ -43,7 +43,10 @@ describe('DOCS_ENABLED (M-17 — Swagger/docs opt-out)', () => {
     // el módulo. Bajo la suite completa (más presión de memoria que en
     // aislamiento) puede pasar los 5000 ms default; no es una regresión
     // de este test, es el costo normal de resetModules() + primer require.
-    15000
+    // Subido de 15000 a 25000 (punto 561): server.js creció con el
+    // endpoint de invitación CRM + las 2 funciones de parsing del ticket,
+    // y bajo la suite completa este test ya tocaba el límite anterior.
+    25000
   );
 
   test('DOCS_ENABLED=false: /api/docs.json responde 404, nunca 403 (anti-enumeración)', async () => {

@@ -223,6 +223,34 @@ usado en todo este repo hasta hoy) cuenta como prueba de
 
 ## Gotchas operativos recurrentes (leer antes de tocar Docker/nginx/CSP/tests)
 
+- **Reemplazar un `<input type="file">` nativo por el `.dropzone` de
+  marca (puntos 560-561, 29 dic 2026): el truco es `DataTransfer`, nunca
+  tocar el código de guardado existente** — `wireDropzoneArchivo()`
+  (`frontend/admin.js`, duplicado en `frontend/control.js`, mismo
+  criterio de siempre: archivos de build separados, sin import) inyecta
+  el archivo soltado en el `input` real vía
+  `const dt = new DataTransfer(); dt.items.add(archivo); input.files =
+  dt.files;` — asignar `.files` por JS NUNCA dispara `'change'`, así que
+  el código de submit que YA leía `input.files[0]` sigue funcionando sin
+  tocarlo, y drag-drop + selección por clic no se disparan dos veces.
+  Gotcha aparte: cualquier `.focus()` que antes apuntaba al input ahora
+  tiene que apuntar al `.dropzone` (`tabindex="0"`) — un input `hidden`
+  nunca puede recibir foco, se perdía en silencio.
+- **Validar que un correo "exista" gratis, sin librería/servicio
+  externo: solo hay un nivel honesto (punto 562, 29 dic 2026)** —
+  confirmar el REGISTRO MX del dominio (`dns.promises.resolveMx`, nativo
+  de Node, cero dependencia). Nunca confirma que la CUENTA exista:
+  Gmail/Outlook/Yahoo responden "OK" a cualquier buzón a propósito
+  (anti-enumeración), así que el viejo truco de probe SMTP (`RCPT TO`
+  sin `DATA`) no sirve contra los proveedores grandes — lo único 100%
+  confiable es una confirmación real (correo con link). `dominioTieneMX()`
+  (`backend/utils/validate.js`) **falla ABIERTO** ante cualquier error
+  que no sea `ENOTFOUND`/`ENODATA` — un timeout o una falla del propio
+  resolver DNS del contenedor nunca debe bloquear un alta real. Cualquier
+  validación de correo nueva que use este mismo criterio debe mockear
+  `dns` en sus tests (`jest.mock('dns', () => ({ promises: {
+  resolveMx: jest.fn()... } }))`) — sin esto la suite hace consultas DNS
+  reales, lenta y no determinista.
 - **`showToast()`/`contenedorAvisoActivo()` (punto 551, 29 dic 2026,
   auditoría UX/UI): un `.modal` cuyo contenido interno es una FILA flex
   (sidebar + panel — Configuraciones, Centro de conocimiento) rompe el

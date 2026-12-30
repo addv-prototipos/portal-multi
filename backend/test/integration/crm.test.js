@@ -20,6 +20,16 @@ jest.mock('nodemailer', () => ({
   createTransport: jest.fn(() => ({ sendMail: jest.fn().mockResolvedValue({}) })),
 }));
 
+// dominioTieneMX() (punto en curso, pedido explícito del usuario:
+// "validar que existan" el correo del CRM) hace una consulta DNS real —
+// mockeada aquí para que la suite sea determinista/rápida y no dependa
+// de red saliente. Default: SIEMPRE hay MX (dominio válido) — los tests
+// que necesitan el camino de rechazo sobreescriben con mockRejectedValueOnce.
+jest.mock('dns', () => ({
+  promises: { resolveMx: jest.fn().mockResolvedValue([{ exchange: 'mx.ejemplo.com', priority: 10 }]) },
+}));
+
+const dns = require('dns').promises;
 const { pool, obtenerPoolControl } = require('../../db');
 const { hashPassword } = require('../../utils/authUsuario');
 const { invalidarCacheTenant } = require('../../utils/tenantContext');
@@ -260,6 +270,36 @@ describe('CRM: POST /api/admin/crm/contactos (alta directa, Opción D)', () => {
     expect(res.body.error).toMatch(/correo/i);
   });
 
+  test('dominio sin registros MX: 400 (ej. typo "gmial.com")', async () => {
+    poolControl.query.mockResolvedValueOnce([[tenantFila()]]);
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    const err = new Error('no mx'); err.code = 'ENOTFOUND';
+    dns.resolveMx.mockRejectedValueOnce(err);
+    const res = await request(app)
+      .post('/api/admin/crm/contactos')
+      .set('X-Tenant-Slug', 'norte')
+      .auth(usuario, password)
+      .send({ nombre: 'Laura Jiménez', email: 'laura@gmial.com' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/dominio/i);
+  });
+
+  test('falla del propio resolver DNS (timeout/SERVFAIL): nunca bloquea el alta (fail-open)', async () => {
+    poolControl.query.mockResolvedValueOnce([[tenantFila()]]);
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    const err = new Error('servfail'); err.code = 'ESERVFAIL';
+    dns.resolveMx.mockRejectedValueOnce(err);
+    pool.query.mockResolvedValueOnce([[]]); // SELECT usuarios — nadie
+    pool.query.mockResolvedValueOnce([[]]); // SELECT clientes_directorio — nadie
+    pool.query.mockResolvedValueOnce([{ insertId: 99 }]); // INSERT
+    const res = await request(app)
+      .post('/api/admin/crm/contactos')
+      .set('X-Tenant-Slug', 'norte')
+      .auth(usuario, password)
+      .send({ nombre: 'Mario Ruiz', email: 'mario@ejemplo.com' });
+    expect(res.status).toBe(201);
+  });
+
   test('alta nueva sin correo (solo nombre): 201, id sintético d:<id>, portal=false', async () => {
     poolControl.query.mockResolvedValueOnce([[tenantFila()]]);
     const { usuario, password } = mockUsuarioAdministrativo('administrador');
@@ -337,5 +377,109 @@ describe('CRM: POST /api/admin/crm/contactos (alta directa, Opción D)', () => {
       .send({ nombre: 'Sin Rfc' });
     expect(res.status).toBe(201);
     expect(res.body.contacto.identificador).toBeNull();
+  });
+});
+
+// Punto en curso: el botón "Invitar" del CRM ya NO abre "Crear usuario"
+// (eso obligaba al admin a capturar una contraseña) — manda un correo
+// directo al contacto para que él mismo cree su cuenta desde el
+// autorregistro público. Nunca crea ninguna fila: solo valida y envía.
+describe('CRM: POST /api/admin/crm/contactos/invitar', () => {
+  let poolControl;
+
+  beforeEach(() => {
+    poolControl = { query: jest.fn() };
+    obtenerPoolControl.mockReturnValue(poolControl);
+  });
+
+  afterEach(() => {
+    jest.clearAllMocks();
+    pool.query.mockReset();
+    invalidarCacheTenant();
+  });
+
+  test('sin credenciales responde 401', async () => {
+    const res = await request(app).post('/api/admin/crm/contactos/invitar').send({ email: 'x@ejemplo.com' });
+    expect(res.status).toBe(401);
+  });
+
+  test('perfil "fiscal" no tiene acceso (403)', async () => {
+    const { usuario, password } = mockUsuarioAdministrativo('fiscal');
+    const res = await request(app)
+      .post('/api/admin/crm/contactos/invitar')
+      .auth(usuario, password)
+      .send({ email: 'x@ejemplo.com' });
+    expect(res.status).toBe(403);
+  });
+
+  test('tenant con crm_habilitado=0: responde 404 (nunca 403)', async () => {
+    poolControl.query.mockResolvedValueOnce([[tenantFila({ crm_habilitado: 0 })]]);
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    const res = await request(app)
+      .post('/api/admin/crm/contactos/invitar')
+      .set('X-Tenant-Slug', 'norte')
+      .auth(usuario, password)
+      .send({ email: 'x@ejemplo.com' });
+    expect(res.status).toBe(404);
+  });
+
+  test('correo con formato inválido: 400', async () => {
+    poolControl.query.mockResolvedValueOnce([[tenantFila()]]);
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    const res = await request(app)
+      .post('/api/admin/crm/contactos/invitar')
+      .set('X-Tenant-Slug', 'norte')
+      .auth(usuario, password)
+      .send({ email: 'no-es-correo', nombre: 'Laura' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/correo/i);
+  });
+
+  test('contacto que ya tiene cuenta de portal: 409, nunca manda el correo', async () => {
+    poolControl.query.mockResolvedValueOnce([[tenantFila()]]);
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    pool.query.mockResolvedValueOnce([[{ id: 5 }]]); // SELECT usuarios — ya tiene portal
+    const res = await request(app)
+      .post('/api/admin/crm/contactos/invitar')
+      .set('X-Tenant-Slug', 'norte')
+      .auth(usuario, password)
+      .send({ email: 'ya@ejemplo.com', nombre: 'Ya Registrado' });
+    expect(res.status).toBe(409);
+    expect(pool.query).toHaveBeenCalledTimes(2); // auth + SELECT usuarios, nunca llega a enviar correo
+  });
+
+  test('contacto sin cuenta: envía el correo de invitación (200)', async () => {
+    poolControl.query.mockResolvedValueOnce([[tenantFila()]]);
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    pool.query.mockResolvedValueOnce([[]]); // SELECT usuarios — nadie
+    pool.query.mockResolvedValueOnce([[]]); // getConfiguracionGlobal -> defaults
+    pool.query.mockResolvedValueOnce([
+      [{ valor: JSON.stringify({ host: 'smtp.ejemplo.com', usuario: 'x@ejemplo.com', password: 'x' }) }],
+    ]); // getConfigSmtp (dentro de enviarCorreo, credenciales reales)
+
+    const res = await request(app)
+      .post('/api/admin/crm/contactos/invitar')
+      .set('X-Tenant-Slug', 'norte')
+      .auth(usuario, password)
+      .send({ email: 'nuevo@ejemplo.com', nombre: 'Nuevo Contacto' });
+    expect(res.status).toBe(200);
+    expect(res.body.ok).toBe(true);
+    expect(res.body.email).toBe('nuevo@ejemplo.com');
+  });
+
+  test('si el envío falla, responde 502 genérico — nunca el err.message crudo de SMTP', async () => {
+    poolControl.query.mockResolvedValueOnce([[tenantFila()]]);
+    const { usuario, password } = mockUsuarioAdministrativo('administrador');
+    pool.query.mockResolvedValueOnce([[]]); // SELECT usuarios — nadie
+    pool.query.mockResolvedValueOnce([[]]); // getConfiguracionGlobal -> defaults
+    pool.query.mockResolvedValueOnce([[]]); // getConfigSmtp -> sin configurar, enviarCorreo revienta
+
+    const res = await request(app)
+      .post('/api/admin/crm/contactos/invitar')
+      .set('X-Tenant-Slug', 'norte')
+      .auth(usuario, password)
+      .send({ email: 'nuevo@ejemplo.com', nombre: 'Nuevo Contacto' });
+    expect(res.status).toBe(502);
+    expect(res.body.error).not.toMatch(/SMTP/i);
   });
 });

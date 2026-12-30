@@ -1967,8 +1967,19 @@
           </div>
 
           <div class="field">
-            <label for="control-intake-logo">Logo de la marca</label>
-            <input type="file" id="control-intake-logo" accept="image/png,image/jpeg,image/webp" />
+            <label>Logo de la marca</label>
+            <div class="dropzone" id="control-intake-logo-dropzone" tabindex="0" role="button" aria-label="Subir logo de la marca: JPG, PNG o WEBP">
+              <input type="file" id="control-intake-logo" accept="image/png,image/jpeg,image/webp" hidden />
+              <div class="dropzone-content" id="control-intake-logo-empty">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5l5 5M5 20h14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/></svg>
+                <p><strong>Arrastra tu logo</strong> o haz clic para seleccionar</p>
+              </div>
+              <div class="dropzone-file" id="control-intake-logo-file" hidden>
+                <span class="file-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="18" height="18" rx="2" stroke-width="1.6"/><circle cx="8.5" cy="8.5" r="1.5" stroke-width="1.6"/><path d="m21 15-5-5L5 21" stroke-width="1.6"/></svg></span>
+                <div class="file-info"><p class="file-name" id="control-intake-logo-file-name"></p><p class="file-size" id="control-intake-logo-file-size"></p></div>
+                <button type="button" class="btn-icon" id="control-intake-logo-btn-remove" aria-label="Quitar archivo"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+              </div>
+            </div>
             <p class="field-hint">
               Opcional — JPG, PNG o WEBP, máx. <span id="intake-logo-limite-mb">2</span> MB. Sin logo, los correos usan el nombre de la marca como texto.
             </p>

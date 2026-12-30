@@ -35570,3 +35570,188 @@ reportado. Sin suite de pruebas unitarias de frontend en este proyecto
 (vanilla JS sin build step, confirmado — la verificación funcional real
 es la única disponible para este tipo de cambio). Datos de prueba
 limpiados al cerrar.
+
+## Punto 560 (29 dic 2026) — Lista de conceptos del ticket de venta por correo: línea de partida por producto
+
+Pedido del usuario: el campo "Concepto" del correo de venta (`VENTA —
+OC-000001`) concatenaba todos los productos en un párrafo que envolvía a
+3 líneas, sin separar artículo/cantidad/precio unitario. Se generó un
+Artifact con 10 propuestas de layout (tabla clásica, línea de partida
+estilo Stripe, tarjetas, recibo punteado, badge circular, zebra,
+subtotal agrupado, resumen+detalle, numerada, minimalista) — todas con
+tablas reales, aptas para Gmail/Outlook/Apple Mail, sin JavaScript. El
+usuario eligió la **opción 2** (línea de partida con precio unitario).
+
+**Implementado en `backend/server.js`** (cascarón `construirCorreoOrdenCompra`,
+el único que arma el ticket de venta — distinto de `construirCorreoBase`
+de `utils/correoMarca.js`, que es para el resto de correos homologados):
+- `parsearLineaProductoVenta()`/`parsearProductosVenta()` — misma regex
+  exacta que ya usa `frontend/admin.js:parsearProductoDeLinea()` (el
+  formato real que arma `textoProductoOrden()`: `"N x Concepto ($X.XX
+  c/u)"` por línea, separadas por `\n`), duplicada en backend a
+  propósito (backend/ y frontend/ no comparten código). Solo activa el
+  nuevo layout si **todas** las líneas del concepto siguen ese formato
+  — igual de estricto que `todosParsearon` del frontend; un concepto
+  capturado a mano (texto libre, sin ese formato) cae al mismo renglón
+  "Concepto" de siempre, nunca una lista a medias.
+- `filaProductoVentaHtml()` — nombre en negritas arriba, "cantidad ×
+  precio unitario" en gris debajo, importe de esa línea alineado a la
+  derecha. Reemplaza el renglón único de "Concepto" en la tabla del
+  ticket (HTML y texto plano), entre dos separadores punteados nuevos
+  que aíslan visualmente el bloque de productos del resto de datos
+  (Fecha/Hora arriba, Cantidad/Descuento/IVA abajo).
+
+**Causa raíz del apretujamiento original**: `concepto` SÍ llegaba con
+`\n` entre productos (confirmado en
+`backend/test/integration/ordenes-compra.test.js`), pero el renglón
+`<td>` que lo mostraba no preservaba saltos de línea — el navegador/
+cliente de correo colapsa `\n` a espacio dentro de una celda normal, de
+ahí el párrafo corrido.
+
+**Verificación**: suite completa de `ordenes-compra.test.js` (73/73,
+sin cambios — ningún test asertaba el HTML/texto del correo de venta
+directamente) + sanity check aislado del parser contra el concepto real
+de la captura del usuario (5 productos, incluyendo un precio con coma
+de miles, `$10,000.00`) y contra un concepto de texto libre (confirma
+el fallback). `node --check` limpio.
+
+**Desplegado en Docker local**: `docker compose build backend` + `up -d
+--force-recreate backend` + `restart frontend` (gotcha de siempre: nginx
+se queda con la IP vieja del contenedor recreado) — `/api/health` 200
+tras el restart. Sin verificación visual del correo real en bandeja de
+entrada: SMTP real sigue sin configurarse en este entorno local (ver
+memoria `project_smtp_pruebas_reales.md`), igual que cualquier otro
+correo de este proyecto — pendiente de confirmación visual cuando el
+usuario configure SMTP real o pruebe en producción.
+
+## Punto 561 (29 dic 2026) — Dropzones con marca Clarvo (4 selectores de archivo nativos) + invitación CRM por correo (opción 02)
+
+Pedido del usuario tras auditar el sitio (Artifacts de 10 propuestas +
+5 propuestas, puntos previos de esta misma sesión): aplicar la
+**opción 1** (adoptar el `.dropzone` ya existente) a los 4 selectores de
+archivo nativos encontrados, y la **opción 2** (correo con beneficios
+del portal) para el botón "Invitar" del CRM.
+
+**Dropzones — 4 ubicaciones, mismo patrón en los 4 (reutiliza
+`.dropzone`/`.dropzone-file`/`.file-icon`/`.file-info` ya definidos en
+`style.css`, el mismo componente que ya usaba `ticket-logo-dropzone` y
+`registro-csf-dropzone`):**
+- Gastos → Comprobante (`admin.html`/`admin.js`)
+- Gestión de facturas → Subir factura ZIP (`admin.html`/`admin.js`)
+- Inventarios → Importar archivo (`admin.html`/`admin.js`)
+- /control → Alta de empresa → Logo de la marca (`control.html`/`control.js`)
+
+Helper genérico nuevo `wireDropzoneArchivo()` — duplicado a propósito en
+`admin.js` y `control.js` (archivos de build separados, mismo criterio
+que el resto del sitio sin bundler). Mecanismo: al soltar un archivo lo
+inyecta en el `<input type="file">` real vía `DataTransfer` (asignar
+`.files` por JS nunca dispara `'change'`, así que drop y selección por
+clic no se duplican) — el código de guardado de los 4 lugares, que ya
+leía `input.files[0]` en cada submit, sigue funcionando **sin ningún
+cambio**. Se corrigieron 2 `.focus()` que apuntaban al input ahora oculto
+(`inv-import-archivo`, `control-intake-logo`) para que sigan enfocando
+algo visible (el propio `.dropzone`, con `tabindex="0"`).
+
+**Invitación CRM — reemplaza el flujo de alta manual, sin token ni tabla
+nueva:** los 2 botones "Invitar" (lista y detalle de un contacto sin
+portal) ya NO llaman `abrirCrearUsuarioModal()` (eso obligaba al admin a
+capturar una contraseña, igual que Usuarios) — llaman
+`invitarContactoCrm()` → `POST /api/admin/crm/contactos/invitar`
+(nuevo, `backend/server.js`), que valida el correo, rechaza con 409 si
+el contacto ya tiene cuenta de portal, y manda un correo branded
+(`construirCorreoInvitacionCrmHtml()`, cascarón navy→cian de siempre,
+3 beneficios con check SVG) cuyo CTA apunta a
+`${urlPortal}/login?panel=registro&email=<correo>` — el autorregistro
+público que YA EXISTE (`POST /api/auth/registro`), sin construir ningún
+token/tabla/endpoint de activación nuevo. `frontend/login.js` gana un
+hook de carga (antes del `init()` async que revisa sesión) que lee
+`?panel=registro&email=...` de la URL, abre el panel de registro y
+precarga el campo correo. Sin estado persistente de "ya invitado" —
+se puede reinvitar cuantas veces haga falta (alcance mínimo, a
+propósito, sin columna/tabla nueva).
+
+**Pruebas**: 7 tests nuevos de integración
+(`backend/test/integration/crm.test.js`, describe
+`POST /api/admin/crm/contactos/invitar` — 401/403/404/400/409/200/502),
+suite completa backend 80/80 suites, 1568/1568 tests, sin regresiones.
+`node --check` limpio en los 5 archivos tocados.
+
+**Verificación funcional real** (Chrome vía extensión, Docker local,
+sesión `admin`/`admin`, sitio base): **Gotcha repetido confirmado esta
+sesión** — el clic sintético de la extensión no disparó el listener
+delegado del sidebar (`#btn-vista-gastos`) ni el submit real del login;
+`element.click()`/`form.requestSubmit()` vía `javascript_tool` sí
+funcionó siempre, consistente con el gotcha ya documentado del punto
+438 ("probar primero con dispatchEvent manual antes de asumir que el
+código está roto"). Con eso:
+- Gastos → Comprobante: dropzone real, inyección de archivo de prueba
+  (`DataTransfer`) muestra la tarjeta con ícono/nombre/peso, botón "×"
+  revierte al estado vacío — ambos ciclos reales, no simulados.
+- Inventarios → Importar: mismo comportamiento, dropzone grande del
+  wizard de 6 pasos.
+- CRM → Invitar: clic real en "Invitar a crear su cuenta" → `POST
+  .../crm/contactos/invitar` real, 200 → toast contextual "Invitación
+  enviada a antoniopradoo@gmail.com." → navegando directo a
+  `/login?panel=registro&email=antoniopradoo@gmail.com` abre "Crea tu
+  cuenta" con el correo ya precargado — ciclo completo end-to-end real,
+  incluido el envío SMTP real (sin mock).
+- Gestión de facturas (ZIP) y /control→Logo de marca: **no verificados
+  con clics reales en esta sesión** — el tenant de prueba no tenía
+  ningún ticket pendiente de facturar, y abrir el wizard completo de
+  alta de empresa en /control quedó fuera del tiempo de esta sesión.
+  Mismo helper/patrón ya confirmado en los otros 2 — riesgo bajo, pero
+  queda pendiente de una próxima sesión si se quiere el ciclo 100%
+  cubierto.
+
+## Punto 562 (29 dic 2026) — Validación MX del correo en "Clientes (CRM)" — opción gratuita, sin librería ni servicio externo
+
+Pedido del usuario: validar que el correo capturado en el campo
+"Correo (opcional)" del alta directa de CRM (punto 557) de verdad
+pueda recibir correo, con una librería/servicio gratis. Se ofrecieron
+3 niveles de rigor (`AskUserQuestion`); el usuario eligió **solo MX
+record** — explícitamente SIN bloquear dominios desechables.
+
+**Límite real, explicado al usuario antes de implementar**: ningún
+método gratuito confirma que una CUENTA específica exista — Gmail/
+Outlook/Yahoo responden "OK" a cualquier `RCPT TO` a propósito (anti-
+enumeración), así que el viejo truco de probe SMTP no sirve contra los
+proveedores grandes. Lo único 100% confiable es una confirmación real
+(correo con link — ya existe la infra desde el punto 561, el invite de
+CRM). Lo implementado aquí es el nivel intermedio: confirma que el
+DOMINIO tenga registros MX (atrapa typos tipo "gmial.com" y dominios
+inventados), nunca que el buzón exista.
+
+**Implementación**: `dominioTieneMX(email)` nueva en
+`backend/utils/validate.js` — usa `dns.promises.resolveMx` (nativo de
+Node, **cero dependencia nueva, cero costo**). Timeout de 2s
+(`Promise.race`) + **falla ABIERTO** ante cualquier error que no sea
+`ENOTFOUND`/`ENODATA` (un timeout o una falla del resolver del propio
+contenedor nunca debe bloquear un alta real). Conectada en
+`POST /api/admin/crm/contactos` (`backend/server.js`), justo después
+del regex de formato y antes de las búsquedas de duplicado — responde
+400 "El dominio de ese correo no existe o no puede recibir correo
+electrónico." (el frontend ya lo muestra bajo el campo "Correo" sin
+cambios: `guardarCrmNuevoCliente()` ya enrutaba cualquier 400 con
+"correo" en el mensaje a `setFieldError('crm-nuevo-cliente-email', ...)`).
+
+**Pruebas**: 2 tests nuevos (dominio sin MX → 400; falla de resolver
+DNS → fail-open, 201) + `jest.mock('dns', ...)` agregado a
+`crm.test.js` (antes la suite habría hecho consultas DNS reales sin
+mockear — ahora determinista/rápida). Suite completa 80/80 suites,
+1570/1570 tests. Un test preexistente no relacionado
+(`docsEnabled.test.js`, intermitente ya documentado,
+sonar_1.3.html N-05) tocó su límite de 15s bajo la suite completa con
+`server.js` más grande — se subió a 25000ms, mismo criterio ya usado
+ahí (nunca subir el timeout global).
+
+**Verificado real** (no solo con mocks): `docker exec clrv-backend
+node -e "...resolveMx(...)"` confirma DNS saliente real funciona desde
+el contenedor (gmail.com → 5 registros MX; dominio inventado →
+ENOTFOUND). `curl` real contra `POST /api/admin/crm/contactos` con
+Basic Auth (admin/admin, sitio base): dominio inventado → 400 real;
+`@gmail.com` (cuenta inexistente, dominio real) → 201 real — confirma
+el límite documentado arriba (nunca iba a rechazar esa cuenta, porque
+el dominio sí puede recibir correo). Quedó un contacto de prueba
+("Prueba MX Real") en `clientes_directorio` del dev local — dato de
+prueba inofensivo, no se limpió (credenciales root de MySQL no
+confirmadas a mano en esta sesión).

@@ -138,6 +138,24 @@ solo la frase en español de la UI.
 
 ## Gotchas operativos recurrentes (leer antes de tocar Docker/nginx/CSP/tests)
 
+- **Reemplazar un `<input type="file">` nativo por el `.dropzone` de
+  marca (puntos 560-561, 29 dic 2026): el truco es `DataTransfer`, nunca
+  tocar el código de guardado existente** — `wireDropzoneArchivo()`
+  (`frontend/admin.js`, duplicado en `frontend/control.js`) inyecta el
+  archivo soltado en el `input` real vía `const dt = new DataTransfer();
+  dt.items.add(archivo); input.files = dt.files;` — asignar `.files` por
+  JS NUNCA dispara `'change'`, así que el código de submit que YA leía
+  `input.files[0]` sigue funcionando sin tocarlo. Cualquier `.focus()`
+  que antes apuntaba al input ahora debe apuntar al `.dropzone`
+  (`tabindex="0"`) — un input `hidden` nunca recibe foco.
+- **Validar que un correo "exista" gratis, sin librería/servicio
+  externo: solo hay un nivel honesto (punto 562, 29 dic 2026)** —
+  confirmar el REGISTRO MX del dominio (`dns.promises.resolveMx`, nativo
+  de Node, cero dependencia). Nunca confirma que la CUENTA exista
+  (Gmail/Outlook/Yahoo responden "OK" a cualquier buzón a propósito).
+  `dominioTieneMX()` (`backend/utils/validate.js`) falla ABIERTO ante
+  cualquier error que no sea `ENOTFOUND`/`ENODATA` — mockear `dns` en
+  los tests o la suite hace consultas DNS reales.
 - **`control_tenants.tenants.es_demo` (punto 530, "Cuenta de
   demostración" de `/control`) NO es un flag de gobierno de
   funcionalidades** — es puramente administrativo/de reporting, nunca

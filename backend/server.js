@@ -91,6 +91,7 @@ const {
   sanitizeText,
   sanitizeTextoLibre,
   isValidEmail,
+  dominioTieneMX,
   isValidRFC,
   isValidRFCRequerido,
   isValidTelefono,
@@ -3148,6 +3149,60 @@ function logoUrlDelTenant(req, urlPortal, configGlobal) {
   return (configGlobal && configGlobal.logo_url) || null;
 }
 
+// Intenta leer una línea "N x Concepto ($X.XX c/u)" (el mismo formato
+// exacto que arma frontend/admin.js:textoProductoOrden()) de vuelta a sus
+// 3 valores — regex idéntica a la del frontend
+// (parsearProductoDeLinea(), usada ahí para el modal de detalle y el
+// ticket de impresión), duplicada aquí a propósito porque backend/ y
+// frontend/ no comparten código. Si la línea no sigue ese formato
+// (concepto capturado a mano), regresa null.
+function parsearLineaProductoVenta(linea) {
+  const match = linea.match(/^(\d+)\s*x\s*(.+?)\s*\(\$([\d,]+\.\d{2})\s*c\/u\)$/i);
+  if (!match) return null;
+  const [, cantidadTexto, nombre, precioTexto] = match;
+  const cantidadItem = Number(cantidadTexto);
+  const precioUnitario = Number(precioTexto.replace(/,/g, ''));
+  return { cantidad: cantidadItem, nombre, precioUnitario, subtotal: Math.round(cantidadItem * precioUnitario * 100) / 100 };
+}
+
+// Separa el `concepto` del ticket en productos individuales cuando TODAS
+// sus líneas siguen el formato de arriba — igual de estricto que
+// `todosParsearon` del frontend: con una sola línea capturada a mano
+// (concepto libre, sin ese formato), se cae al renglón de texto plano de
+// siempre en vez de mostrar una lista a medias.
+function parsearProductosVenta(concepto) {
+  const lineas = String(concepto || '')
+    .replace(/\r/g, '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (!lineas.length) return null;
+  const productos = lineas.map(parsearLineaProductoVenta);
+  return productos.every((p) => p !== null) ? productos : null;
+}
+
+// Renglón de producto del ticket de venta (punto 560, propuesta "02" del
+// Artifact de 10 opciones — línea de partida con precio unitario, estilo
+// Stripe): nombre en negritas arriba, "cantidad × precio unitario" en
+// gris debajo, importe de esa línea alineado a la derecha — en vez del
+// párrafo único que concatenaba todos los productos sin separación.
+function filaProductoVentaHtml(p) {
+  return `
+    <tr>
+      <td style="padding:7px 0;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+          <tr>
+            <td style="font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; font-size:13.5px; font-weight:bold; color:#0B1320;">${escapeHtmlCorreo(p.nombre)}</td>
+            <td style="font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; font-size:13.5px; font-weight:bold; color:#0B1320; text-align:right; white-space:nowrap;">$${p.subtotal.toFixed(2)}</td>
+          </tr>
+          <tr>
+            <td colspan="2" style="font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; font-size:12px; color:#8A93A3; padding-top:1px;">${p.cantidad} &times; $${p.precioUnitario.toFixed(2)} c/u</td>
+          </tr>
+        </table>
+      </td>
+    </tr>`;
+}
+
 // Arma el correo de confirmación de una orden de compra, con diseño
 // tipo "ticket" (recibo) — pensado para que el cliente lo identifique de
 // un vistazo como comprobante, guarde el No. Compra, y sepa exactamente
@@ -3159,6 +3214,16 @@ function construirCorreoOrdenCompra({ numeroCompra, fechaFormateada, concepto, c
   const enlaceLogin = urlPortal ? `${urlPortal}/login` : '';
   const logo = logoTicketHtml(logoUrl, marca);
   const filaTicket = filaCorreoTabla;
+  // Punto 560: línea de partida por producto cuando el concepto trae
+  // productos en el formato de siempre; si no, el mismo renglón
+  // "Concepto" de texto plano de antes — nunca una lista a medias.
+  const productosVenta = parsearProductosVenta(concepto);
+  const filaConceptoHtml = productosVenta
+    ? productosVenta.map(filaProductoVentaHtml).join('')
+    : filaTicket('Concepto', escapeHtmlCorreo(concepto));
+  const filaConceptoTexto = productosVenta
+    ? productosVenta.map((p) => `${p.cantidad} x ${p.nombre} ($${p.precioUnitario.toFixed(2)} c/u): $${p.subtotal.toFixed(2)}`).join('\n') + '\n'
+    : `Concepto: ${concepto}\n`;
   // Punto 227: "Cantidad" en este correo YA es el subtotal neto (con el
   // descuento aplicado, si hubo uno) — la fila de descuento es solo
   // informativa, no cambia el cálculo del Total que el cliente debe
@@ -3227,7 +3292,13 @@ function construirCorreoOrdenCompra({ numeroCompra, fechaFormateada, concepto, c
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
                 ${filaTicket('Fecha', escapeHtmlCorreo(fechaFormateada.fecha))}
                 ${filaTicket('Hora', escapeHtmlCorreo(fechaFormateada.hora))}
-                ${filaTicket('Concepto', escapeHtmlCorreo(concepto))}
+              </table>
+              <div style="border-top:1px dashed #DCE2EC; margin:10px 0;"></div>
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                ${filaConceptoHtml}
+              </table>
+              <div style="border-top:1px dashed #DCE2EC; margin:10px 0;"></div>
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
                 ${filaTicket('Cantidad', `$${cantidad.toFixed(2)} MXN`)}
                 ${filaDescuentoHtml}
                 ${filaTicket(`IVA (${ivaPorcentaje}%)`, `$${(total - cantidad).toFixed(2)} MXN`)}
@@ -3270,7 +3341,7 @@ function construirCorreoOrdenCompra({ numeroCompra, fechaFormateada, concepto, c
     `VENTA — ${numeroCompra}\n\n` +
     `Fecha: ${fechaFormateada.fecha}\n` +
     `Hora: ${fechaFormateada.hora}\n` +
-    `Concepto: ${concepto}\n` +
+    filaConceptoTexto +
     `Cantidad: $${cantidad.toFixed(2)} MXN\n` +
     filaDescuentoTexto +
     `IVA (${ivaPorcentaje}%): $${(total - cantidad).toFixed(2)} MXN\n` +
@@ -3307,6 +3378,94 @@ async function enviarCorreoOrdenCompra(datos) {
     html,
     adjuntos,
   });
+}
+
+// Correo de invitación de un contacto de CRM sin cuenta de portal (punto
+// en curso, propuesta "02" del Artifact de 5 opciones — beneficios del
+// portal antes del botón). A diferencia de enviarInvitacionPortal() de
+// abajo, este contacto NO tiene fila en `usuarios` todavía — nunca se le
+// asigna contraseña desde el panel. El CTA manda al mismo formulario de
+// autorregistro público que ya existe (`/login?panel=registro&email=...`,
+// `POST /api/auth/registro`) — cero token nuevo, cero tabla nueva: el
+// propio contacto crea su cuenta y contraseña, exactamente como pidió el
+// usuario ("no me debe enviar a crear... se le manda correo directo").
+function construirCorreoInvitacionCrmHtml({ nombre, logoUrl, marca, enlaceRegistro }) {
+  const logo = logoTicketHtml(logoUrl, marca);
+  const nombreSeguro = escapeHtmlCorreo(nombre || 'Hola');
+  const beneficio = (texto) => `
+    <tr>
+      <td style="padding:5px 0; vertical-align:top; width:22px;">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#049FB8" style="display:block;"><path d="M20 6 9 17l-5-5" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </td>
+      <td style="padding:5px 0 5px 9px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; font-size:12.5px; color:#2A3342;">${texto}</td>
+    </tr>`;
+
+  const html = `
+<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+<body style="margin:0; padding:24px 12px; background:#F4F6FA; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px; margin:0 auto;">
+    <tr>
+      <td style="text-align:center; padding-bottom:18px;">
+        ${logo.html}
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ffffff; border:1px dashed #C7CDD9; border-radius:12px; box-shadow:0 2px 14px rgba(11,19,32,0.10);">
+          <tr>
+            <td style="height:4px; line-height:4px; font-size:0; background:#03285B; background:linear-gradient(90deg,#03285B 0%,#2F6FED 55%,#05DBF2 100%); border-radius:11px 11px 0 0;">&nbsp;</td>
+          </tr>
+          <tr>
+            <td style="padding:24px 28px 6px; text-align:center;">
+              <p style="margin:0; font-size:12px; letter-spacing:0.12em; text-transform:uppercase; color:#5B6472;">Invitación</p>
+              <p style="margin:6px 0 0; font-size:20px; font-weight:bold; color:#0B1320;">Crea tu cuenta en el portal</p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:16px 28px 4px;">
+              <p style="margin:0 0 12px; font-size:13.5px; line-height:1.55; color:#2A3342;">${nombreSeguro}, ${escapeHtmlCorreo(marca)} te invita a crear tu cuenta en el portal. Con ella puedes:</p>
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                ${beneficio('Ver el historial completo de tus compras')}
+                ${beneficio('Descargar tus facturas (CFDI) cuando las necesites')}
+                ${beneficio('Dar seguimiento al estatus de tus pedidos')}
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:20px 10px 24px;">
+              <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto;">
+                <tr>
+                  <td style="border-radius:8px; background:#03285B;">
+                    <a href="${enlaceRegistro}" style="display:inline-block; padding:12px 28px; font-size:14.5px; font-weight:bold; color:#ffffff; text-decoration:none; border-radius:8px;">Crear mi cuenta</a>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:18px 10px 0;">
+        <p style="margin:0; font-size:12.5px; line-height:1.5; color:#8A93A3; text-align:center;">Si no esperabas este correo, puedes ignorarlo. Portal Clarvo tu negocio en orden.</p>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+  const texto =
+    `CREA TU CUENTA EN EL PORTAL\n\n` +
+    `${nombre || 'Hola'}, ${marca} te invita a crear tu cuenta en el portal. Con ella puedes:\n` +
+    `- Ver el historial completo de tus compras\n` +
+    `- Descargar tus facturas (CFDI) cuando las necesites\n` +
+    `- Dar seguimiento al estatus de tus pedidos\n\n` +
+    `Crea tu cuenta aquí: ${enlaceRegistro}\n\n` +
+    `Si no esperabas este correo, puedes ignorarlo.`;
+
+  return { html, texto, adjuntos: logo.adjunto ? [logo.adjunto] : [] };
 }
 
 // Envía la invitación al portal cuando el administrador crea una cuenta
@@ -10951,6 +11110,15 @@ app.post(
       res.status(400).json({ error: 'El correo no tiene un formato válido.' });
       return;
     }
+    // Punto en curso (pedido explícito del usuario, "validar que
+    // existan"): solo confirma que el DOMINIO tenga registros MX, nunca
+    // que la cuenta específica exista — ver dominioTieneMX() en
+    // utils/validate.js para el porqué (Gmail/Outlook/Yahoo ocultan esa
+    // información a propósito). Gratis, sin librería ni servicio externo.
+    if (email && !(await dominioTieneMX(email))) {
+      res.status(400).json({ error: 'El dominio de ese correo no existe o no puede recibir correo electrónico.' });
+      return;
+    }
     const telefono = sanitizeText(body.telefono, 20) || null;
 
     if (email) {
@@ -11040,6 +11208,62 @@ app.post(
       yaExistia: false,
       mensaje: 'Cliente guardado.',
     });
+  })
+);
+
+// Invita por correo a un contacto de CRM sin cuenta de portal (botón
+// "Invitar" — reemplaza el flujo anterior que abría "Crear usuario" y
+// obligaba al admin a capturar una contraseña). Nunca crea la cuenta
+// aquí: solo manda el correo con el enlace al autorregistro público
+// (ver construirCorreoInvitacionCrmHtml). Se puede reenviar cuantas
+// veces haga falta — no hay estado de "ya invitado" que persista (sin
+// tabla/columna nueva, a propósito, alcance mínimo de este punto).
+app.post(
+  '/api/admin/crm/contactos/invitar',
+  adminApiLimiter,
+  requiereFeature('crmHabilitado'),
+  requireAdminAuth,
+  requireAdminArea('administrador', 'ventas'),
+  asyncHandler(async (req, res) => {
+    const body = req.body || {};
+    const email = sanitizeText(body.email, 200).toLowerCase();
+    const nombre = sanitizeText(body.nombre, 200);
+    if (!email || !isValidEmail(email)) {
+      return res.status(400).json({ error: 'Este contacto no tiene un correo válido registrado.' });
+    }
+
+    // Nunca invitar a quien ya tiene cuenta de portal — el botón ya se
+    // oculta en ese caso del lado del frontend, pero el backend no confía
+    // en eso (mismo criterio que el resto de candados de este archivo).
+    const [[usuarioExistente]] = await pool.query(
+      `SELECT id FROM usuarios WHERE perfil = 'cliente' AND email IS NOT NULL AND LOWER(email) = LOWER(?) LIMIT 1`,
+      [email]
+    );
+    if (usuarioExistente) {
+      return res.status(409).json({ error: 'Este contacto ya tiene una cuenta de portal.' });
+    }
+
+    const urlPortal = detectarUrlPortal(req);
+    const configGlobal = await getConfiguracionGlobal();
+    const marca = marcaDelTenant(req);
+    const logoUrl = logoUrlDelTenant(req, urlPortal, configGlobal);
+    const enlaceRegistro = `${urlPortal}/login?panel=registro&email=${encodeURIComponent(email)}`;
+    const { html, texto, adjuntos } = construirCorreoInvitacionCrmHtml({ nombre, logoUrl, marca, enlaceRegistro });
+
+    try {
+      await enviarCorreo({
+        destinatario: email,
+        asunto: `${marca} te invita a crear tu cuenta en el portal`,
+        cuerpo: texto,
+        html,
+        adjuntos,
+      });
+    } catch (err) {
+      console.error('No se pudo enviar la invitación de CRM:', err.message);
+      return res.status(502).json({ error: 'No se pudo enviar el correo de invitación.' });
+    }
+
+    res.json({ ok: true, mensaje: `Invitación enviada a ${email}.`, email });
   })
 );
 

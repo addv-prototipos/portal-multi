@@ -1,5 +1,6 @@
 const validator = require('validator');
 const zlib = require('zlib');
+const dns = require('dns').promises;
 
 // Solo se aceptan PDF para la constancia fiscal: la Constancia de Situación
 // Fiscal / Cédula de Identificación Fiscal del SAT siempre se emite en este
@@ -345,6 +346,33 @@ function isValidEmail(email) {
   return typeof email === 'string' && validator.isEmail(email);
 }
 
+// Verifica que el DOMINIO del correo tenga registros MX (puede recibir
+// correo) — nunca confirma que la cuenta específica exista (Gmail/
+// Outlook/Yahoo responden "OK" a cualquier buzón a propósito, para no
+// permitir enumeración; no hay forma gratuita de confirmar eso sin
+// mandar un correo real de verificación). Sirve para atrapar typos de
+// dominio (ej. "gmial.com") y dominios inventados — nunca para rechazar
+// una cuenta real dentro de un dominio real.
+// Falla ABIERTO ante cualquier error que no sea "este dominio no tiene
+// MX" (ENOTFOUND/ENODATA) — un timeout o una falla del propio resolver
+// DNS del contenedor nunca debe bloquear el alta de un contacto real.
+const DNS_MX_TIMEOUT_MS = 2000;
+async function dominioTieneMX(email) {
+  if (typeof email !== 'string' || !email.includes('@')) return true;
+  const dominio = email.split('@').pop().trim().toLowerCase();
+  if (!dominio) return true;
+  try {
+    const registros = await Promise.race([
+      dns.resolveMx(dominio),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('DNS_MX_TIMEOUT')), DNS_MX_TIMEOUT_MS)),
+    ]);
+    return Array.isArray(registros) && registros.length > 0;
+  } catch (err) {
+    if (err && (err.code === 'ENOTFOUND' || err.code === 'ENODATA')) return false;
+    return true; // timeout, SERVFAIL, resolver sin red, etc. — nunca bloquea por un error nuestro
+  }
+}
+
 // Validacion laxa de RFC mexicano (12-13 caracteres alfanumericos)
 function isValidRFC(rfc) {
   if (!rfc) return true; // opcional (constancia fiscal)
@@ -426,6 +454,7 @@ module.exports = {
   sanitizeText,
   sanitizeTextoLibre,
   isValidEmail,
+  dominioTieneMX,
   isValidRFC,
   isValidRFCRequerido,
   isValidTelefono,

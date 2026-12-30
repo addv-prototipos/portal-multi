@@ -157,6 +157,12 @@
     intakeNotas: document.getElementById('control-intake-notas'),
     intakeMarca: document.getElementById('control-intake-marca'),
     intakeLogo: document.getElementById('control-intake-logo'),
+    intakeLogoDropzone: document.getElementById('control-intake-logo-dropzone'),
+    intakeLogoEmpty: document.getElementById('control-intake-logo-empty'),
+    intakeLogoFile: document.getElementById('control-intake-logo-file'),
+    intakeLogoFileName: document.getElementById('control-intake-logo-file-name'),
+    intakeLogoFileSize: document.getElementById('control-intake-logo-file-size'),
+    intakeLogoBtnRemove: document.getElementById('control-intake-logo-btn-remove'),
     intakeAdminEmail: document.getElementById('control-intake-admin-email'),
     intakeAdminPassword: document.getElementById('control-intake-admin-password'),
     editarOverlay: document.getElementById('control-editar-modal-overlay'),
@@ -1097,6 +1103,68 @@
     });
   }
 
+  function formatBytesSimpleDropzone(b) {
+    if (b < 1024) return `${b} B`;
+    if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+    return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  // Wiring genérico del patrón `.dropzone` + `.dropzone-file` — mismo
+  // helper que `frontend/admin.js:wireDropzoneArchivo()`, duplicado aquí
+  // a propósito (archivo de build separado, sin import entre ambos).
+  // Reemplaza el selector nativo sin estilo de "Logo de la marca" en el
+  // alta de empresa de /control. No sube nada por sí sola: al soltar un
+  // archivo lo inyecta en el `<input type="file">` real vía DataTransfer,
+  // así el código de alta que ya lee `els.intakeLogo.files[0]` sigue
+  // funcionando sin cambios.
+  function wireDropzoneArchivo({ dropzone, input, contentEmpty, contentFile, fileName, fileSize, btnRemove }) {
+    if (!dropzone || !input) return { limpiar: () => {} };
+    function mostrarArchivo(archivo) {
+      if (fileName) fileName.textContent = archivo.name;
+      if (fileSize) fileSize.textContent = formatBytesSimpleDropzone(archivo.size);
+      if (contentEmpty) contentEmpty.hidden = true;
+      if (contentFile) contentFile.hidden = false;
+    }
+    function limpiar() {
+      input.value = '';
+      if (contentFile) contentFile.hidden = true;
+      if (contentEmpty) contentEmpty.hidden = false;
+    }
+    dropzone.addEventListener('click', () => input.click());
+    dropzone.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); }
+    });
+    ['dragover', 'dragenter'].forEach((evt) => {
+      dropzone.addEventListener(evt, (e) => { e.preventDefault(); dropzone.classList.add('is-dragover'); });
+    });
+    ['dragleave', 'drop'].forEach((evt) => {
+      dropzone.addEventListener(evt, (e) => { e.preventDefault(); dropzone.classList.remove('is-dragover'); });
+    });
+    dropzone.addEventListener('drop', (e) => {
+      const archivo = e.dataTransfer.files && e.dataTransfer.files[0];
+      if (!archivo) return;
+      const dt = new DataTransfer();
+      dt.items.add(archivo);
+      input.files = dt.files;
+      mostrarArchivo(archivo);
+    });
+    input.addEventListener('change', () => {
+      const archivo = input.files && input.files[0];
+      if (archivo) mostrarArchivo(archivo);
+    });
+    if (btnRemove) btnRemove.addEventListener('click', (e) => { e.stopPropagation(); limpiar(); });
+    return { limpiar };
+  }
+  const dropzoneIntakeLogo = wireDropzoneArchivo({
+    dropzone: els.intakeLogoDropzone,
+    input: els.intakeLogo,
+    contentEmpty: els.intakeLogoEmpty,
+    contentFile: els.intakeLogoFile,
+    fileName: els.intakeLogoFileName,
+    fileSize: els.intakeLogoFileSize,
+    btnRemove: els.intakeLogoBtnRemove,
+  });
+
   function crearBotonAccion(clase, texto, iconoPath, onClick) {
     // Soporte dual: crearBotonAccion('btn-editar','Editar',fn) viejo → icono fallback
     if (typeof iconoPath === 'function') { onClick = iconoPath; iconoPath = 'M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z'; }
@@ -1735,7 +1803,7 @@
         archivoLogo = await comprimirSiAplica(archivoLogo, { objetivoKB: 250, calidadMin: 0.65, dimMaxPx: 1200 });
         if (archivoLogo.size > imagenMaxMbActual * 1024 * 1024) {
           setFieldErrorIntake('intake-logo', `El logo excede el tamaño máximo permitido de ${imagenMaxMbActual} MB.`);
-          els.intakeLogo.focus();
+          if (els.intakeLogoDropzone) els.intakeLogoDropzone.focus();
           return;
         }
         try {
