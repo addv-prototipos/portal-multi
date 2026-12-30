@@ -35347,3 +35347,30 @@ son `type="number"` nativo — inmunes por diseño del navegador, no
 necesitan el helper. No se encontró ningún otro sitio con el patrón de
 riesgo (`type="text"`/`type="tel"` + `Number()` directo sobre un campo
 de dinero/cantidad) en el resto del archivo.
+
+**Desplegado a producción el mismo día (29-30 dic 2026), autorización
+explícita del usuario**: solo `frontend/` tocó código real en este
+commit (`e351024`) — `backend/server.js` y `control/` ya estaban al
+día desde el deploy del punto 555, sin cambio de esquema, así que este
+ciclo solo reconstruyó/recreó `frontend`. Runbook completo: backup real
+de `mysql-primary`/`mysql-control` (`primary-20261230-014302.sql` 9.9MB,
+`control-20261230-014302.sql` 5.0MB, ambos > 0 bytes) → `git archive
+HEAD -- frontend` (core.autocrlf=false) → scp → extracción → `md5sum`
+de `admin.js` idéntico en local y servidor
+(`867e74d808bf5aa483fb62066a3960c4`) → modo mantenimiento ON → `docker
+build clrv-frontend:latest` → `docker service update --force
+clarvo_frontend` (convergió) → mantenimiento OFF automático (contenedor
+nuevo sin el centinela) → `/login`, `/api/health`, `/admin`, `/` todos
+200. Smoke-test obligatorio (`VULTR/smoke-test-onboarding.js --borrar`)
+con Stripe y reCAPTCHA en modo prueba: alta real completa, tenant
+activado SOLO por el webhook (`smoke-test-1798595139532`), borrado
+limpio al final. Stripe revertido a `produccion` (confirmado
+`llaveActivaUltimos4:"lcqh"`, la real) + `clarvo-Site` reconstruido con
+la llave real de reCAPTCHA horneada (confirmado con `grep` del bundle
+`publicEnv.*.js` — la llave pública real
+`6LcxHh0uAAAAAOKMNi4WkKRHpSZFp4uH8qOKyW-6` apareció de vuelta, no la de
+prueba). Limpieza de tareas huérfanas corrida 2 veces (antes y después
+del smoke-test). `VULTR/prodDoc.html` actualizado. Gotcha repetido de
+siempre: `//opt/clarvo/scripts/limpieza-docker.sh` necesita la barra
+doblada al inicio desde Git Bash contra `ssh.exe` nativo, o MSYS la
+traduce a una ruta de Windows y revienta ("No such file or directory").

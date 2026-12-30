@@ -2138,3 +2138,17 @@ volumen revisados y confirmados ya seguros desde antes (type=number o
 ya usaban el helper). Pendiente: commitear y, si el usuario autoriza,
 desplegar a producción (regla permanente: cada deploy necesita permiso
 explícito aparte).
+
+## 2026-12-29/30 — Punto 556 desplegado a producción (autorizado explícito)
+
+Solo frontend tocó código (backend ya estaba al día del deploy 555).
+Runbook completo: backup real MySQL (ambos >0 bytes) -> git archive
+HEAD -- frontend -> scp -> extracción -> md5sum admin.js idéntico
+local/servidor -> mantenimiento ON -> build+force-update frontend ->
+mantenimiento OFF solo (contenedor nuevo) -> /login,/api/health,/admin
+todos 200. Smoke-test obligatorio con Stripe+reCAPTCHA en modo prueba:
+alta real completa, tenant activado SOLO por webhook, borrado limpio.
+Revertido a producción real (confirmado llaveActivaUltimos4="lcqh" y
+llave pública real de reCAPTCHA horneada en el bundle de clarvo-Site).
+Limpieza de huérfanos x2. prodDoc.html actualizado. Deploy cerrado sin
+incidentes.
