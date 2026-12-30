@@ -36133,3 +36133,52 @@ segmentación del protocolo): alta manual de cliente desde `/admin`
 (línea de `requiereFeature`/`POST /api/admin/usuarios`, perfil
 cliente) no tiene esta misma opción — es una vía de entrada distinta,
 sin mockup aprobado para su UI, no se tocó.
+
+## Punto 568 (30 dic 2026) — Punto 567 desplegado a producción
+
+Permiso explícito del usuario para desplegar si no había defectos.
+Revisión de seguridad propia antes de desplegar (rate limiting ya
+cubierto por `authLimiter` en las 2 rutas nuevas, sin SQL injection —
+parametrizado, sin PII filtrada en mensajes de error, orden correcto de
+middlewares) — sin hallazgos, se procedió.
+
+Runbook de siempre: backup real previo
+(`primary-20261230-194009.sql` 10.4 MB, `control-20261230-194009.sql`
+5.2 MB), modo mantenimiento (503 real confirmado, `/kerberos` exento),
+`git archive HEAD` (backend+control+frontend+docker) → scp →
+extracción real → `md5sum` idéntico local vs servidor en 4 archivos
+realmente tocados (`server.js`, `login.js`, `login.html`,
+`mi-cuenta.js`) antes de reconstruir nada. Rebuild + `docker service
+update --force` de `clarvo_backend`/`clarvo_frontend` — convergieron
+limpio, mantenimiento se quitó solo al recrear `frontend` (200 real
+después). Sin `ensureSchema()` tocado en este punto — no hizo falta
+`sincronizar-esquema-tenants.sh`.
+
+**Verificación funcional propia contra producción real** (antes del
+smoke-test de onboarding, que no cubre este flujo): confirmado que el
+sitio base (`portal_facturacion`) tenía 0 usuarios perfil `cliente`
+antes de tocar nada, así que se usó una cuenta de prueba desechable
+(correo `deploy-smoke-test-567@clarvo-test.invalid`) para ejercitar la
+API real completa — `POST /api/auth/registro` con `quiereFacturar:false`
+(201, `SINFISCAL-*`), `GET /api/tickets` (403 `RFC_REQUERIDO` real),
+`PUT /api/mi-cuenta/rfc` (200, RFC agregado), `GET /api/tickets` de
+nuevo (200, gate abierto) — los 4 pasos respondieron exactamente igual
+que en la verificación local. Cuenta de prueba borrada por completo
+(`DELETE FROM usuarios WHERE email = ...`, 1 fila, scoped al correo
+único) inmediatamente después — cero residuo en la base de producción.
+
+Stripe/reCAPTCHA a modo prueba (valores reales guardados antes:
+"produccion"/`lcqh`, reCAPTCHA real `6LcxHh0u...`) → smoke-test
+obligatorio real (`node VULTR/smoke-test-onboarding.js --borrar`,
+usando la instalación de `playwright-core` ya existente en
+`%TEMP%\pw-clarvo` vía `NODE_PATH`): alta real completa, webhook activó
+el tenant solo (`smoke-test-1798659873741`), borrado al confirmar —
+**ok** a la primera. Revertido a producción real (mismo `lcqh`,
+reCAPTCHA real verificado con grep del bundle servido:
+`6LcxHh0uAAAAAOKMNi4WkKRHpSZFp4uH8qOKyW-6` exacto). Limpieza de
+huérfanos corrida. `docker service ls` final: todo 1/1 salvo
+`garage-init` (0/1, diseño) y `mysql-replica` (0/0, sin segundo nodo).
+`/api/health` real: ok, `/login` 200, `/kerberos` 301 (normal).
+
+Commit pusheado a GitHub antes del deploy: `c13e072` (feat: registro
+sin RFC con Facturación activa, wizard 2 pasos).
